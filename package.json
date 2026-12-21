@@ -1,0 +1,41 @@
+{
+  "name": "twiggy-genie",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Twiggy Genie — AI-first food ordering platform with MCP (India AI Open 2026)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "npm run build -w @twiggy/shared && npm run build -w @twiggy/api && npm run build -w @twiggy/web",
+    "build:shared": "npm run build -w @twiggy/shared",
+    "build:api": "npm run build -w @twiggy/api",
+    "build:web": "npm run build -w @twiggy/web",
+    "dev:api": "npm run dev -w @twiggy/api",
+    "dev:web": "npm run dev -w @twiggy/web",
+    "typecheck": "npm run typecheck -w @twiggy/shared && npm run typecheck -w @twiggy/api && npm run typecheck -w @twiggy/web",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md}\"",
+    "test": "npm run test -w @twiggy/api",
+    "validate:dataset": "npm run validate:dataset -w @twiggy/api",
+    "db:validate": "npm run db:validate -w @twiggy/api",
+    "db:generate": "npm run db:generate -w @twiggy/api",
+    "db:migrate": "npm run db:migrate -w @twiggy/api",
+    "db:seed": "npm run db:seed -w @twiggy/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "eslint": "^9.22.0",
+    "eslint-config-prettier": "^10.1.1",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1"
+  }
+}

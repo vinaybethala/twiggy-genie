@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment variables and secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.*.local
+*.pem
+*.key
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Prisma generated client (keep schema & migrations tracked)
+apps/api/prisma/generated/
+
+# Logs and test artifacts
+logs/
+*.log
+npm-debug.log*
+coverage/
+.vitest/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
