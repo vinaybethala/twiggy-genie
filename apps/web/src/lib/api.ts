@@ -1,9 +1,12 @@
 import type {
   AddCartItemInput,
+  AgentSseEvent,
   ApiErrorResponseDto,
   AuthResponseDto,
   AuthUserDto,
   CartDto,
+  ConversationDetailDto,
+  ConversationSummaryDto,
   HighValueConfirmationDto,
   ListOrdersResponseDto,
   LoginInput,
@@ -264,4 +267,84 @@ export const apiClient = {
       auth: true,
     });
   },
+
+  // Phase 4 — Genie Agent
+  listConversations(): Promise<{ conversations: ConversationSummaryDto[] }> {
+    return request<{ conversations: ConversationSummaryDto[] }>('/api/agent/conversations', {
+      method: 'GET',
+      auth: true,
+    });
+  },
+  createConversation(): Promise<{ conversation: ConversationSummaryDto }> {
+    return request<{ conversation: ConversationSummaryDto }>('/api/agent/conversations', {
+      method: 'POST',
+      auth: true,
+    });
+  },
+  getConversation(conversationId: string): Promise<{ conversation: ConversationDetailDto }> {
+    return request<{ conversation: ConversationDetailDto }>(
+      `/api/agent/conversations/${encodeURIComponent(conversationId)}`,
+      { method: 'GET', auth: true },
+    );
+  },
 };
+
+export async function streamAgentRequest(params: {
+  path: string;
+  body: Record<string, unknown>;
+  onEvent: (event: AgentSseEvent) => void;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const token = getStoredToken();
+  if (!token) {
+    throw new ApiClientError(401, 'UNAUTHORIZED', 'Please sign in to chat with Genie.');
+  }
+
+  const response = await fetch(`${API_BASE_URL}${params.path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(params.body),
+    signal: params.signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok || !response.body) {
+    const text = await response.text().catch(() => '');
+    throw new ApiClientError(
+      response.status,
+      'STREAM_ERROR',
+      text || `Streaming request failed (${response.status}).`,
+    );
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const parts = buffer.split('\n\n');
+    buffer = parts.pop() ?? '';
+
+    for (const chunk of parts) {
+      const line = chunk
+        .split('\n')
+        .find((l) => l.startsWith('data: '));
+      if (!line) continue;
+      const jsonStr = line.slice(6).trim();
+      if (!jsonStr) continue;
+      try {
+        params.onEvent(JSON.parse(jsonStr) as AgentSseEvent);
+      } catch {
+        // Ignore malformed partial event frames safely.
+      }
+    }
+  }
+}
