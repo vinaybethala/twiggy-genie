@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { HealthResponseDto } from '@twiggy/shared';
 import express, { type Express } from 'express';
 import { createAuthRouter } from './auth/routes.js';
+import { createCommerceRouter } from './commerce/routes.js';
 import type { AppEnv } from './config/env.js';
 import { logger } from './config/logger.js';
 import { createErrorHandler, notFoundHandler } from './middleware/error.js';
@@ -10,9 +11,10 @@ import { createCorsMiddleware, createHelmetMiddleware } from './middleware/secur
 export interface CreateAppOptions {
   env: AppEnv;
   prisma: PrismaClient;
+  clock?: () => Date;
 }
 
-export function createApp({ env, prisma }: CreateAppOptions): Express {
+export function createApp({ env, prisma, clock }: CreateAppOptions): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -58,6 +60,7 @@ export function createApp({ env, prisma }: CreateAppOptions): Express {
   });
 
   app.use('/api', createAuthRouter(env, prisma));
+  app.use('/api', createCommerceRouter(env, prisma, { clock }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(env.NODE_ENV === 'production'));
