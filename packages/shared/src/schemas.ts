@@ -326,6 +326,8 @@ export const agentChatRequestSchema = z
 export const agentConfirmationActionSchema = z
   .object({
     action: z.enum(['confirm', 'cancel']),
+    expectedStateVersion: z.number().int().min(1).optional(),
+    expectedCartVersion: z.number().int().min(1).optional(),
   })
   .strict();
 

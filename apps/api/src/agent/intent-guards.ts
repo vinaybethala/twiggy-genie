@@ -4,6 +4,8 @@ import {
   rupeesToPaise,
   type Allergen,
   type Diet,
+  type FoodRecommendationDto,
+  type VegType,
 } from '@twiggy/shared';
 import { mergeAllergensStrict, resolveEffectiveDiet } from '../guardrails/index.js';
 
@@ -203,22 +205,22 @@ export function compactToolResultForModel(
   }
 
   if (toolName === 'search_restaurants' && Array.isArray(data.results)) {
-    const results = (data.results as Array<Record<string, unknown>>).slice(0, 6).map((r) => ({
+    const results = (data.results as Array<Record<string, unknown>>).slice(0, 4).map((r) => ({
       id: r.id,
       name: r.name,
       cuisine: r.cuisine,
       rating: r.rating,
-      minEtaMinutes: r.minEtaMinutes,
-      matchingDishes: Array.isArray(r.matchingDishes)
-        ? (r.matchingDishes as Array<Record<string, unknown>>).slice(0, 3).map((d) => ({
+      eta: r.minEtaMinutes,
+      dishes: Array.isArray(r.matchingDishes)
+        ? (r.matchingDishes as Array<Record<string, unknown>>).slice(0, 2).map((d) => ({
             id: d.id,
             name: d.name,
-            vegType: d.vegType,
-            jainFriendly: d.jainFriendly,
-            spiceLevel: d.spiceLevel,
-            allergens: d.allergens,
-            priceRupees: d.priceRupees,
-            etaMinutes: d.etaMinutes,
+            veg: d.vegType,
+            jain: d.jainFriendly || undefined,
+            spice: d.spiceLevel,
+            allergens: Array.isArray(d.allergens) && d.allergens.length > 0 ? d.allergens : undefined,
+            price: d.priceRupees,
+            eta: d.etaMinutes,
           }))
         : [],
     }));
@@ -233,21 +235,20 @@ export function compactToolResultForModel(
             id: restaurant.id,
             name: restaurant.name,
             cuisine: restaurant.cuisine,
-            isOpen: restaurant.isOpen,
+            open: restaurant.isOpen,
             rating: restaurant.rating,
-            estimatedTravelMinutes: restaurant.estimatedTravelMinutes,
           }
         : undefined,
       total: data.total,
-      dishes: (data.dishes as Array<Record<string, unknown>>).slice(0, 12).map((d) => ({
+      dishes: (data.dishes as Array<Record<string, unknown>>).slice(0, 8).map((d) => ({
         id: d.id,
         name: d.name,
-        vegType: d.vegType,
-        jainFriendly: d.jainFriendly,
-        spiceLevel: d.spiceLevel,
-        allergens: d.allergens,
-        priceRupees: d.priceRupees,
-        etaMinutes: d.etaMinutes,
+        veg: d.vegType,
+        jain: d.jainFriendly || undefined,
+        spice: d.spiceLevel,
+        allergens: Array.isArray(d.allergens) && d.allergens.length > 0 ? d.allergens : undefined,
+        price: d.priceRupees,
+        eta: d.etaMinutes,
       })),
     };
   }
@@ -263,4 +264,58 @@ export function compactToolResultForModel(
   }
 
   return data;
+}
+
+/**
+ * Extracts structured UI food recommendation cards strictly from real MCP outputs.
+ */
+export function extractFoodRecommendations(
+  toolName: string,
+  data: Record<string, unknown>,
+): FoodRecommendationDto[] {
+  const out: FoodRecommendationDto[] = [];
+
+  if (toolName === 'search_restaurants' && Array.isArray(data.results)) {
+    for (const r of (data.results as Array<Record<string, unknown>>).slice(0, 4)) {
+      const dishes = Array.isArray(r.matchingDishes)
+        ? (r.matchingDishes as Array<Record<string, unknown>>).slice(0, 2)
+        : [];
+      for (const d of dishes) {
+        out.push({
+          dishId: String(d.id),
+          dishName: String(d.name),
+          restaurantId: String(r.id),
+          restaurantName: String(r.name),
+          cuisine: String(r.cuisine),
+          priceRupees: Number(d.priceRupees),
+          rating: typeof d.rating === 'number' ? d.rating : null,
+          vegType: d.vegType as VegType,
+          jainFriendly: Boolean(d.jainFriendly),
+          spiceLevel: Number(d.spiceLevel ?? 0),
+          allergens: (Array.isArray(d.allergens) ? d.allergens : []) as Allergen[],
+          etaMinutes: Number(d.etaMinutes ?? r.minEtaMinutes ?? 0),
+        });
+      }
+    }
+  } else if (toolName === 'get_menu' && Array.isArray(data.dishes)) {
+    const r = (data.restaurant as Record<string, unknown> | undefined) ?? {};
+    for (const d of (data.dishes as Array<Record<string, unknown>>).slice(0, 8)) {
+      out.push({
+        dishId: String(d.id),
+        dishName: String(d.name),
+        restaurantId: String(r.id ?? d.restaurantId ?? ''),
+        restaurantName: String(r.name ?? ''),
+        cuisine: String(r.cuisine ?? ''),
+        priceRupees: Number(d.priceRupees),
+        rating: typeof d.rating === 'number' ? d.rating : null,
+        vegType: d.vegType as VegType,
+        jainFriendly: Boolean(d.jainFriendly),
+        spiceLevel: Number(d.spiceLevel ?? 0),
+        allergens: (Array.isArray(d.allergens) ? d.allergens : []) as Allergen[],
+        etaMinutes: Number(d.etaMinutes ?? 0),
+      });
+    }
+  }
+
+  return out;
 }

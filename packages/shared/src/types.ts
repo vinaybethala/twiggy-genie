@@ -299,6 +299,7 @@ export interface ConversationSummaryDto {
   id: string;
   title: string | null;
   confirmationState: ConfirmationState;
+  stateVersion: number;
   activeDiet: Diet | null;
   activeAllergens: Allergen[];
   activeBudgetPaise: number | null;
@@ -314,7 +315,12 @@ export interface ConversationDetailDto extends ConversationSummaryDto {
 }
 
 export type AgentSseEvent =
-  | { type: 'conversation'; conversationId: string; confirmationState: ConfirmationState }
+  | {
+      type: 'conversation';
+      conversationId: string;
+      confirmationState: ConfirmationState;
+      stateVersion: number;
+    }
   | { type: 'text_delta'; delta: string }
   | { type: 'tool_started'; toolName: string; label: string }
   | {
@@ -326,16 +332,26 @@ export type AgentSseEvent =
       errorCode?: string;
       summary?: Record<string, unknown>;
     }
+  | { type: 'recommendations'; items: FoodRecommendationDto[] }
   | { type: 'cart_updated'; cart: CartDto }
-  | { type: 'order_preview'; preview: PendingPreviewSummaryDto }
-  | { type: 'confirmation_required'; preview: PendingPreviewSummaryDto }
-  | { type: 'high_value_confirmation_required'; preview: PendingPreviewSummaryDto }
+  | { type: 'order_preview'; preview: PendingPreviewSummaryDto; stateVersion: number }
+  | { type: 'confirmation_required'; preview: PendingPreviewSummaryDto; stateVersion: number }
+  | {
+      type: 'high_value_confirmation_required';
+      preview: PendingPreviewSummaryDto;
+      stateVersion: number;
+    }
   | { type: 'order_placed'; order: OrderDto }
-  | { type: 'budget_authorization_required'; requestedBudgetRupees: number; currentBudgetRupees: number }
+  | {
+      type: 'budget_authorization_required';
+      requestedBudgetRupees: number;
+      currentBudgetRupees: number;
+    }
   | { type: 'error'; code: string; message: string; recoverable: boolean }
   | {
       type: 'done';
       confirmationState: ConfirmationState;
+      stateVersion?: number;
       usage?: {
         provider: string;
         model: string;
@@ -347,3 +363,23 @@ export type AgentSseEvent =
         billingNote: string;
       };
     };
+
+export interface FoodRecommendationDto {
+  dishId: string;
+  dishName: string;
+  restaurantId: string;
+  restaurantName: string;
+  cuisine: string;
+  priceRupees: number;
+  rating: number | null;
+  vegType: VegType;
+  jainFriendly: boolean;
+  spiceLevel: number;
+  allergens: Allergen[];
+  etaMinutes: number;
+}
+
+export type OrderTrackSseEvent =
+  | { type: 'order_update'; order: OrderDto }
+  | { type: 'done'; status: OrderStatus; terminal: boolean }
+  | { type: 'error'; code: string; message: string };

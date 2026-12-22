@@ -117,6 +117,8 @@ export function createAgentRouter(
           userId: req.auth!.userId,
           conversationId,
           action: input.action,
+          expectedStateVersion: input.expectedStateVersion,
+          expectedCartVersion: input.expectedCartVersion,
           bearerToken,
           emit: (event) => sendSseEvent(res, event),
         });

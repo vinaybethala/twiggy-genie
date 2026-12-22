@@ -27,10 +27,15 @@ import {
   classifyUserConfirmationReply,
   compactToolResultForModel,
   extractConstraintsFromMessage,
+  extractFoodRecommendations,
   mergeConversationConstraints,
   TOOL_LABELS,
 } from './intent-guards.js';
-import { connectMcpClient, type McpSessionClient } from './mcp-client.js';
+import {
+  connectMcpClient,
+  type McpSessionClient,
+  type McpToolDefinition,
+} from './mcp-client.js';
 import { buildGenieSystemPrompt } from './prompt.js';
 import { classifyLlmError, resolveLlmProvider, type ResolvedLlmProvider } from './provider.js';
 
@@ -44,12 +49,27 @@ export interface AgentServiceDeps {
   mcpClientFactory?: (params: { mcpUrl: string; bearerToken: string }) => Promise<McpSessionClient>;
 }
 
-const MAX_HISTORY_MESSAGES = 12;
+const MAX_HISTORY_MESSAGES = 8;
+const TOOL_SCHEMA_CACHE_TTL_MS = 5 * 60 * 1000;
+
+// Caches static tool schema metadata ONLY (never user auth, profiles, carts, or orders).
+const toolSchemaCache = new Map<string, { expiresAt: number; tools: McpToolDefinition[] }>();
+
+const COMPACT_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  search_restaurants: 'Search safe open restaurants & dishes in user city.',
+  get_menu: 'Get safe menu for restaurantId (e.g. R001).',
+  add_to_cart: 'Modify cart: action=add|set_quantity|remove|clear|replace.',
+  view_cart: 'View current cart, totals, ETA, and version.',
+  preview_order: 'Create expiring preview (no order placed). STOP for approval after.',
+  track_order: 'Track owned order status and simulated timeline.',
+  cancel_order: 'Cancel owned order before OUT_FOR_DELIVERY.',
+};
 
 function toConversationSummary(c: {
   id: string;
   title: string | null;
   confirmationState: string;
+  stateVersion: number;
   activeDiet: string | null;
   activeAllergens: string[];
   activeBudgetPaise: number | null;
@@ -61,6 +81,7 @@ function toConversationSummary(c: {
     id: c.id,
     title: c.title,
     confirmationState: c.confirmationState as ConversationSummaryDto['confirmationState'],
+    stateVersion: c.stateVersion,
     activeDiet: (c.activeDiet as Diet | null) ?? null,
     activeAllergens: c.activeAllergens as Allergen[],
     activeBudgetPaise: c.activeBudgetPaise,
@@ -133,12 +154,23 @@ function summarizeToolResult(
   return {};
 }
 
-function sanitizeJsonSchema(schema: Record<string, unknown>, stripKeys: string[] = []): Record<string, unknown> {
+function sanitizeJsonSchema(
+  schema: Record<string, unknown>,
+  stripKeys: string[] = [],
+  compactDescriptions = false,
+): Record<string, unknown> {
   const cloned = JSON.parse(JSON.stringify(schema)) as Record<string, unknown>;
-  if (stripKeys.length > 0 && cloned.properties && typeof cloned.properties === 'object') {
-    const props = cloned.properties as Record<string, unknown>;
+  if (cloned.properties && typeof cloned.properties === 'object') {
+    const props = cloned.properties as Record<string, Record<string, unknown>>;
     for (const key of stripKeys) {
       delete props[key];
+    }
+    if (compactDescriptions) {
+      for (const prop of Object.values(props)) {
+        if (prop && typeof prop === 'object' && 'description' in prop) {
+          delete prop.description;
+        }
+      }
     }
     if (Array.isArray(cloned.required)) {
       cloned.required = cloned.required.filter((k) => !stripKeys.includes(String(k)));
@@ -231,10 +263,12 @@ export function createAgentService(deps: AgentServiceDeps) {
       userId: string;
       conversationId: string;
       action: 'confirm' | 'cancel';
+      expectedStateVersion?: number;
+      expectedCartVersion?: number;
       bearerToken: string;
       emit: SseEmit;
     }): Promise<{ confirmationState: ConversationSummaryDto['confirmationState']; order?: OrderDto }> {
-      const { userId, conversationId, action, bearerToken, emit } = params;
+      const { userId, conversationId, action, expectedStateVersion, expectedCartVersion, bearerToken, emit } = params;
       const currentTime = now();
 
       const conv = await prisma.conversation.findFirst({
@@ -248,7 +282,31 @@ export function createAgentService(deps: AgentServiceDeps) {
         type: 'conversation',
         conversationId: conv.id,
         confirmationState: conv.confirmationState,
+        stateVersion: conv.stateVersion,
       });
+
+      if (
+        expectedStateVersion !== undefined &&
+        conv.stateVersion !== expectedStateVersion
+      ) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONCURRENT_MODIFICATION,
+          'This confirmation prompt is outdated because the conversation or preview changed. Please review the latest preview.',
+        );
+      }
+
+      if (
+        expectedCartVersion !== undefined &&
+        conv.pendingCartVersion !== null &&
+        conv.pendingCartVersion !== expectedCartVersion
+      ) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFIRMATION_MISMATCH,
+          'This confirmation does not match the current cart version. Please preview your order again.',
+        );
+      }
 
       if (
         conv.confirmationState !== 'AWAITING_CONFIRMATION' &&
@@ -349,9 +407,17 @@ export function createAgentService(deps: AgentServiceDeps) {
         await prisma.message.create({
           data: { conversationId: conv.id, role: 'assistant', content: warning },
         });
-        emit({ type: 'high_value_confirmation_required', preview: previewSummary });
+        emit({
+          type: 'high_value_confirmation_required',
+          preview: previewSummary,
+          stateVersion: conv.stateVersion + 1,
+        });
         emit({ type: 'text_delta', delta: warning });
-        emit({ type: 'done', confirmationState: 'AWAITING_HIGH_VALUE_CONFIRMATION' });
+        emit({
+          type: 'done',
+          confirmationState: 'AWAITING_HIGH_VALUE_CONFIRMATION',
+          stateVersion: conv.stateVersion + 1,
+        });
         return { confirmationState: 'AWAITING_HIGH_VALUE_CONFIRMATION' };
       }
 
@@ -609,6 +675,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           type: 'conversation',
           conversationId: conv.id,
           confirmationState: conv.confirmationState,
+          stateVersion: conv.stateVersion,
         });
 
         // Deterministic confirmation gate: handle unambiguous "yes, confirm" / "no, cancel"
@@ -672,13 +739,28 @@ export function createAgentService(deps: AgentServiceDeps) {
         const mcp = await openMcp({ mcpUrl, bearerToken });
 
         try {
-          const discoveredTools = await mcp.listTools();
+          // Reuse cached static tool metadata ONLY (never auth/user state); actual tool calls
+          // always execute over the live authenticated MCP connection.
+          let discoveredTools: McpToolDefinition[];
+          const cached = toolSchemaCache.get(mcpUrl);
+          if (cached && cached.expiresAt > Date.now() && !deps.mcpClientFactory) {
+            discoveredTools = cached.tools;
+          } else {
+            discoveredTools = await mcp.listTools();
+            if (!deps.mcpClientFactory) {
+              toolSchemaCache.set(mcpUrl, {
+                expiresAt: Date.now() + TOOL_SCHEMA_CACHE_TTL_MS,
+                tools: discoveredTools,
+              });
+            }
+          }
           const toolTraces: ToolTraceDto[] = [];
           const seenDishSafety = new Map<string, DishSafetyFields>();
           const seenCalls = new Set<string>();
           let toolCallCount = 0;
           let previewCaptured = false;
           let nextConfirmationState: ConfirmationState = conv.confirmationState;
+          let latestStateVersion: number = conv.stateVersion;
 
           const rememberDishesFromResult = (toolName: string, data: Record<string, unknown>) => {
             if (toolName === 'get_menu' && Array.isArray(data.dishes)) {
@@ -706,11 +788,11 @@ export function createAgentService(deps: AgentServiceDeps) {
 
             const safeSchema =
               mcpTool.name === 'preview_order'
-                ? sanitizeJsonSchema(mcpTool.inputSchema, ['reconfirmConfirmationId'])
-                : sanitizeJsonSchema(mcpTool.inputSchema);
+                ? sanitizeJsonSchema(mcpTool.inputSchema, ['reconfirmConfirmationId'], true)
+                : sanitizeJsonSchema(mcpTool.inputSchema, [], true);
 
             aiTools[mcpTool.name] = tool({
-              description: mcpTool.description,
+              description: COMPACT_TOOL_DESCRIPTIONS[mcpTool.name] ?? mcpTool.description,
               inputSchema: jsonSchema(safeSchema as Parameters<typeof jsonSchema>[0]),
               execute: async (rawInput: unknown) => {
                 const args = { ...((rawInput as Record<string, unknown>) ?? {}) };
@@ -767,17 +849,31 @@ export function createAgentService(deps: AgentServiceDeps) {
                 }
                 seenCalls.add(callKey);
 
-                // Extra turn-level allergen/diet guard on add_to_cart for chat-only restrictions.
+                // Extra turn-level allergen/diet guard on add_to_cart for chat-only restrictions
+                // (falls back to a lightweight DB safety lookup even on direct dish-ID requests).
                 if (
                   mcpTool.name === 'add_to_cart' &&
                   (args.action === undefined || args.action === 'add' || args.action === 'replace') &&
                   typeof args.dishId === 'string'
                 ) {
-                  const cachedDish = seenDishSafety.get(args.dishId);
-                  if (cachedDish) {
+                  let dishSafety = seenDishSafety.get(args.dishId);
+                  if (!dishSafety && prisma.dish?.findUnique) {
+                    const row = await prisma.dish.findUnique({
+                      where: { id: args.dishId },
+                      select: {
+                        id: true,
+                        name: true,
+                        vegType: true,
+                        jainFriendly: true,
+                        allergens: true,
+                      },
+                    });
+                    if (row) dishSafety = row;
+                  }
+                  if (dishSafety) {
                     try {
-                      assertDietCompatible(cachedDish, merged.effectiveDiet);
-                      assertAllergenSafe(cachedDish, merged.effectiveAllergens);
+                      assertDietCompatible(dishSafety, merged.effectiveDiet);
+                      assertAllergenSafe(dishSafety, merged.effectiveAllergens);
                     } catch (safetyErr) {
                       const appErr = safetyErr as AppError;
                       return { error: { code: appErr.code, message: appErr.message } };
@@ -816,6 +912,13 @@ export function createAgentService(deps: AgentServiceDeps) {
                 if (!outcome.isError) {
                   rememberDishesFromResult(mcpTool.name, outcome.data);
 
+                  if (mcpTool.name === 'search_restaurants' || mcpTool.name === 'get_menu') {
+                    const recs = extractFoodRecommendations(mcpTool.name, outcome.data);
+                    if (recs.length > 0) {
+                      emit({ type: 'recommendations', items: recs });
+                    }
+                  }
+
                   if (mcpTool.name === 'add_to_cart' || mcpTool.name === 'view_cart') {
                     const cart = outcome.data.cart as CartDto | undefined;
                     if (cart) {
@@ -823,7 +926,7 @@ export function createAgentService(deps: AgentServiceDeps) {
                       if (mcpTool.name === 'add_to_cart') {
                         // Invalidate any stale pending preview whenever the cart changes!
                         nextConfirmationState = cart.items.length > 0 ? 'CART_READY' : 'IDLE';
-                        await prisma.conversation.update({
+                        const updatedConv = await prisma.conversation.update({
                           where: { id: conv.id },
                           data: {
                             confirmationState: nextConfirmationState,
@@ -835,7 +938,9 @@ export function createAgentService(deps: AgentServiceDeps) {
                             pendingRequiresHighValue: false,
                             stateVersion: { increment: 1 },
                           },
+                          select: { stateVersion: true },
                         });
+                        latestStateVersion = updatedConv.stateVersion;
                       }
                     }
                   }
@@ -850,7 +955,7 @@ export function createAgentService(deps: AgentServiceDeps) {
                       previewCaptured = true;
                       const summary = buildPendingPreviewSummary(rawPreview);
                       nextConfirmationState = 'AWAITING_CONFIRMATION';
-                      await prisma.conversation.update({
+                      const updatedConv = await prisma.conversation.update({
                         where: { id: conv.id },
                         data: {
                           confirmationState: 'AWAITING_CONFIRMATION',
@@ -862,9 +967,15 @@ export function createAgentService(deps: AgentServiceDeps) {
                           pendingRequiresHighValue: summary.requiresHighValueReconfirm,
                           stateVersion: { increment: 1 },
                         },
+                        select: { stateVersion: true },
                       });
-                      emit({ type: 'order_preview', preview: summary });
-                      emit({ type: 'confirmation_required', preview: summary });
+                      latestStateVersion = updatedConv.stateVersion;
+                      emit({ type: 'order_preview', preview: summary, stateVersion: latestStateVersion });
+                      emit({
+                        type: 'confirmation_required',
+                        preview: summary,
+                        stateVersion: latestStateVersion,
+                      });
                     }
                   }
                 }
@@ -954,6 +1065,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           emit({
             type: 'done',
             confirmationState: nextConfirmationState,
+            stateVersion: latestStateVersion,
             usage: {
               provider: provider.providerName,
               model: provider.modelName,

@@ -143,6 +143,91 @@ export function createCommerceRouter(
     res.status(200).json({ order });
   });
 
+  // Live Order Tracking SSE (G3) — uses authenticated fetch() SSE, zero tokens in query strings.
+  router.get('/orders/:orderId/stream', requireAuth, async (req, res) => {
+    const orderId = orderIdParamSchema.parse(req.params.orderId);
+    const userId = req.auth!.userId;
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let closed = false;
+    let timer: NodeJS.Timeout | null = null;
+    req.on('close', () => {
+      closed = true;
+      if (timer) clearTimeout(timer);
+    });
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (closed || res.writableEnded || res.destroyed) return;
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    const nextWaitMs = (placedAtIso: string, status: string): number => {
+      const placedMs = new Date(placedAtIso).getTime();
+      const nowMs = Date.now();
+      const thresholds = [
+        { status: 'PLACED', atMs: placedMs + env.SIM_ACCEPTED_AFTER_SECONDS * 1000 },
+        { status: 'ACCEPTED', atMs: placedMs + env.SIM_PREPARING_AFTER_SECONDS * 1000 },
+        { status: 'PREPARING', atMs: placedMs + env.SIM_OUT_FOR_DELIVERY_AFTER_SECONDS * 1000 },
+        { status: 'OUT_FOR_DELIVERY', atMs: placedMs + env.SIM_DELIVERED_AFTER_SECONDS * 1000 },
+      ];
+      const next = thresholds.find((t) => t.status === status);
+      if (!next) return 10_000;
+      const diff = next.atMs - nowMs + 500;
+      return Math.min(15_000, Math.max(2_000, diff));
+    };
+
+    let lastStatus = '';
+    const maxStreamMs = 5 * 60 * 1000;
+    const startedAt = Date.now();
+
+    const tick = async (): Promise<void> => {
+      if (closed) return;
+      try {
+        const order = await orderService.trackOrder(userId, orderId);
+        if (closed) return;
+
+        if (order.status !== lastStatus) {
+          lastStatus = order.status;
+          writeEvent({ type: 'order_update', order });
+        }
+
+        const isTerminal = order.status === 'DELIVERED' || order.status === 'CANCELLED';
+        if (isTerminal) {
+          writeEvent({ type: 'done', status: order.status, terminal: true });
+          res.end();
+          return;
+        }
+
+        if (Date.now() - startedAt >= maxStreamMs) {
+          writeEvent({ type: 'done', status: order.status, terminal: false });
+          res.end();
+          return;
+        }
+
+        const waitMs = nextWaitMs(order.placedAt, order.status);
+        timer = setTimeout(() => {
+          void tick();
+        }, waitMs);
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : 'ORDER_TRACK_ERROR';
+        const message =
+          err instanceof Error ? err.message : 'Unable to stream order tracking updates.';
+        writeEvent({ type: 'error', code, message });
+        if (!res.writableEnded) res.end();
+      }
+    };
+
+    await tick();
+  });
+
   router.post('/orders/:orderId/cancel', requireAuth, async (req, res) => {
     const orderId = orderIdParamSchema.parse(req.params.orderId);
     const order = await orderService.cancelOrder(req.auth!.userId, orderId);
