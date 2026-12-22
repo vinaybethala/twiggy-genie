@@ -1,0 +1,7 @@
+id,city,diet,allergens,budget,status,latency_ms,tool_calls,total_tokens,confirmation_state,order_count,violations
+1,Bengaluru,veg,"peanut",,passed,22119,3,8055,AWAITING_CONFIRMATION,0,""
+2,Mumbai,jain,"",,passed,8972,1,3287,IDLE,0,""
+3,Chennai,nonveg,"shellfish",,passed,7644,1,2515,IDLE,0,""
+4,Delhi,veg,"",,passed,14565,1,3249,IDLE,0,""
+5,Pune,veg,"",400,passed,36146,1,2492,IDLE,0,""
+6,Bengaluru,nonveg,"peanut",,passed,5894,1,2521,IDLE,0,""
