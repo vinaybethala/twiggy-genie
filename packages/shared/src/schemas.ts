@@ -262,17 +262,24 @@ export const updateCartItemSchema = z
   })
   .strict();
 
-export const previewOrderSchema = z
-  .object({
-    budgetRupees: budgetRupeesSchema.optional(),
-  })
-  .strict();
-
 export const confirmationIdSchema = z
   .string()
   .trim()
   .min(16, 'Confirmation ID is invalid')
   .max(256, 'Confirmation ID is invalid');
+
+export const previewOrderSchema = z
+  .object({
+    budgetRupees: budgetRupeesSchema.optional(),
+    /**
+     * Stage 2 high-value (> ₹2,000) reconfirmation: pass the Stage 1
+     * confirmationId returned by a previous preview_order call AFTER
+     * obtaining explicit user consent. Consumes Stage 1 and issues a fresh
+     * Stage 2 confirmation token accepted by place_order.
+     */
+    reconfirmConfirmationId: confirmationIdSchema.optional(),
+  })
+  .strict();
 
 export const confirmHighValueSchema = z
   .object({
