@@ -1,7 +1,7 @@
 const REDACTED = '[REDACTED]';
 
 const SENSITIVE_KEY_PATTERN =
-  /password|passwd|secret|token|authorization|cookie|set-cookie|apikey|api_key|databaseurl|database_url|jwt|credential/i;
+  /password|passwd|secret|token|authorization|cookie|set-cookie|apikey|api_key|databaseurl|database_url|jwt|credential|confirmationid|confirmation_id|confirmationtoken|confirmtoken/i;
 
 const BEARER_PATTERN = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
 

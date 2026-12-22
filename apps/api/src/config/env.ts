@@ -1,3 +1,7 @@
+import {
+  DEFAULT_CONFIRMATION_TTL_SECONDS,
+  DEFAULT_DELIVERY_SPEED_KMH,
+} from '@twiggy/shared';
 import { z } from 'zod';
 
 const envSchema = z.object({
@@ -13,6 +17,19 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60_000),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).default(60),
   RATE_LIMIT_EVAL_TOKEN_MAX: z.coerce.number().int().min(1).default(120),
+
+  // Phase 2 — Commerce, ETA & Order Simulator defaults
+  CONFIRMATION_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(3600)
+    .default(DEFAULT_CONFIRMATION_TTL_SECONDS),
+  DELIVERY_SPEED_KMH: z.coerce.number().min(5).max(80).default(DEFAULT_DELIVERY_SPEED_KMH),
+  SIM_ACCEPTED_AFTER_SECONDS: z.coerce.number().int().min(1).max(3600).default(15),
+  SIM_PREPARING_AFTER_SECONDS: z.coerce.number().int().min(2).max(7200).default(45),
+  SIM_OUT_FOR_DELIVERY_AFTER_SECONDS: z.coerce.number().int().min(3).max(10800).default(120),
+  SIM_DELIVERED_AFTER_SECONDS: z.coerce.number().int().min(4).max(14400).default(240),
 });
 
 export type AppEnv = Omit<z.infer<typeof envSchema>, 'CORS_ORIGINS'> & {
