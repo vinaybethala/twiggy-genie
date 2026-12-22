@@ -89,3 +89,37 @@ This log records actual AI assistance used during development, what was generate
 - `npm run typecheck`: passed across `@twiggy/shared`, `@twiggy/api`, and `@twiggy/web`.
 - `npm run lint`: passed (0 errors).
 - `npm test`: `9 passed | 3 skipped (12)` files — **`40 passed | 8 skipped (48)` tests** (real DB integration suites skipped pending `TEST_DATABASE_URL`).
+
+## Phase 5 — Premium Product UI, Live Tracking (G3), Tool Trace (G1) & AI Performance Optimization
+
+- **Date:** 2026-12-22
+- **Assistant:** Antigravity (AI coding assistant)
+- **Human review status:** Pending owner review & visual browser inspection.
+
+### Generated / Updated Components
+
+1. **Design System & Pages (`apps/web/`):** Applied `#EA580C` / `#172033` / `#FAF9F6` / `#FFFFFF` / `#16A34A` / `#DC2626` tokens across `tailwind.config.ts`, `globals.css`, `layout.tsx`, `Navbar.tsx`, `FoodBadges.tsx`, `/`, `/login`, `/signup` (password visibility toggle + inline validation), `/profile`, `/restaurants` (full filters + pagination + listed-allergen disclaimer), `/orders` (live SSE tracker), and `/genie` (3-column viewport-aware workspace with mobile drawers, recommendation cards with real Add button, collapsible Tool Trace accordion, budget bar, and embedded live order tracker).
+2. **Live Order Tracking SSE (G3):** Added `GET /api/orders/:orderId/stream` (authenticated `fetch()` SSE, smart transition-aligned wait timers, closes on disconnect & terminal states) + reusable `LiveOrderTracker.tsx` with automatic polling fallback.
+3. **Confirmation & Safety Hardening:** Added `expectedStateVersion` & `expectedCartVersion` checks on `POST /api/agent/conversations/:id/confirm`, turn-level DB dish safety fallback on direct `add_to_cart(dishId)`, and `recommendations` SSE events extracted from real MCP responses.
+4. **AI Performance Optimizations:** Static MCP tool-schema metadata cache (5 min TTL, never caching auth/user data), compact tool descriptions & JSON schema stripping, tighter `compactToolResultForModel` (4 restaurants × 2 dishes), trimmed history (8 messages), and concise v1.1.0 system prompt.
+
+### Measured Before-and-After Performance (`npm run agent:smoke`, `gemini-3.5-flash-lite`)
+
+| Metric | Phase 4 Baseline | Phase 5 Optimized | Change |
+| --- | --- | --- | --- |
+| Prompt tokens | `5,852` | `2,997` | **−48.8%** |
+| Completion tokens | `171` | `146` | **−14.6%** |
+| Total tokens | `6,023` | `3,143` | **−47.8%** |
+| Total latency | `14,404 ms` | `5,764 ms` | **−60.0%** |
+| `search_restaurants` MCP latency | `1,870 ms` | `664 ms` | **−64.5%** |
+
+### Verification Status
+
+- `validate:dataset`, `db:validate`, `typecheck`, `lint`: **PASSED**.
+- `npm test`: **`9 passed | 3 skipped (12)` files — `40 passed | 8 skipped (48)` tests**.
+- `build:api` & `build:web`: **PASSED** (all 10 routes statically prerendered).
+- `npm run mcp:smoke`: **PASSED** (all 12 steps live against Neon).
+- `npm run agent:smoke`: **PASSED** (optimized live Gemini 3.5 Flash Lite + real `/mcp`).
+- Live SSE order stream check (`GET /api/orders/:id/stream`): **PASSED** (`200 text/event-stream`, emitted `order_update`, cancelled cleanly).
+- HTTP SSR check across `/`, `/login`, `/signup`, `/genie`, `/restaurants`, `/orders`, `/profile`: all **HTTP 200**.
+- **Blocked:** Interactive Chrome DevTools visual screenshot verification (Chrome remote debugging `DevToolsActivePort` not enabled on host).

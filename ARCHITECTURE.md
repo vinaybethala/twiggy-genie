@@ -128,7 +128,9 @@ stateDiagram-v2
 - **At-rest token protection:** Stage 1 confirmation tokens are encrypted with **AES-256-GCM** (`pending_confirmation_enc`) and never sent to the LLM or SSE stream.
 - **Optimistic locking:** `conversations.state_version` is claimed atomically via `updateMany` so concurrent clicks or chat turns cannot double-confirm or double-order.
 - **Turn-level safety persistence:** `active_diet`, `active_allergens`, and `active_budget_paise` persist strictly across follow-up turns (e.g. `"Make it two"` retains `"vegetarian, no peanuts, under ₹300"`). Requesting a budget higher than `profile.defaultBudgetPaise` emits `budget_authorization_required` without modifying the profile.
-- **Streaming protocol:** Server-Sent Events (`text/event-stream`) from `POST /api/agent/chat` and `POST /api/agent/conversations/:id/confirm` carrying typed `AgentSseEvent` frames (`conversation`, `text_delta`, `tool_started`, `tool_completed`, `cart_updated`, `order_preview`, `confirmation_required`, `high_value_confirmation_required`, `order_placed`, `budget_authorization_required`, `error`, `done`).
+- **Streaming protocol:** Server-Sent Events (`text/event-stream`) from `POST /api/agent/chat` and `POST /api/agent/conversations/:id/confirm` carrying typed `AgentSseEvent` frames (`conversation`, `text_delta`, `tool_started`, `tool_completed`, `recommendations`, `cart_updated`, `order_preview`, `confirmation_required`, `high_value_confirmation_required`, `order_placed`, `budget_authorization_required`, `error`, `done`).
+- **Confirmation version binding (Phase 5):** `POST /api/agent/conversations/:id/confirm` validates optional `expectedStateVersion` and `expectedCartVersion` so delayed or replayed clicks cannot approve a newer preview.
+- **Live Order Tracking SSE (G3):** `GET /api/orders/:orderId/stream` streams monotonic simulated lifecycle transitions over authenticated `fetch()` SSE (no tokens in URL query strings), schedules checks only near upcoming transition boundaries, closes on client disconnect or terminal state (`DELIVERED`/`CANCELLED`), and pairs with an automatic polling fallback in `LiveOrderTracker.tsx`.
 
 ## Error Codes
 

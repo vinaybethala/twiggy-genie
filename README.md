@@ -2,8 +2,8 @@
 
 AI-first food ordering platform built with a TypeScript npm-workspaces monorepo, Express + Prisma + PostgreSQL (Neon), Next.js + Tailwind CSS, a remote **Model Context Protocol (MCP)** server over Streamable HTTP, and the **Genie AI Agent** powered by free-tier Google Gemini (`gemini-3.5-flash-lite`) via Vercel AI SDK v7.
 
-> **Current status: Phase 4 (Genie AI Agent & Streaming Chat).**
-> Deployment, voice features, and the full 40-intent automated eval runner are intentionally **not yet implemented**.
+> **Current status: Phase 5 (Premium Product UI, Live Tracking, Tool Trace & AI Performance Optimization).**
+> Full 40-intent automated evaluation runner, voice features, and public deployment are intentionally **not yet implemented**.
 
 ## Competition Context
 
@@ -35,11 +35,11 @@ AI-first food ordering platform built with a TypeScript npm-workspaces monorepo,
 ### Auth & Profile (Phase 1)
 - `GET /api/health` · `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/me` · `GET /api/profile` · `PATCH /api/profile` · `POST /api/eval/token`
 
-### Commerce (Phase 2 — Bearer-protected)
+### Commerce (Phase 2 & 5 — Bearer-protected)
 - `GET /api/restaurants` · `GET /api/restaurants/:restaurantId/menu`
 - `GET /api/cart` · `POST /api/cart/items` · `PATCH /api/cart/items/:dishId` · `DELETE /api/cart/items/:dishId` · `DELETE /api/cart`
 - `POST /api/orders/preview` · `POST /api/orders/confirm-high-value` · `POST /api/orders/place`
-- `GET /api/orders` · `GET /api/orders/:orderId` · `POST /api/orders/:orderId/cancel`
+- `GET /api/orders` · `GET /api/orders/:orderId` · `GET /api/orders/:orderId/stream` (live SSE tracking with polling fallback) · `POST /api/orders/:orderId/cancel`
 
 ### Remote MCP (Phase 3 — Bearer-protected)
 - `POST /mcp` (stateless Streamable HTTP JSON mode)
@@ -85,9 +85,18 @@ To run the 8 gated real-PostgreSQL integration tests (`auth-integration.test.ts`
 2. Set `TEST_DATABASE_URL` in your local environment (never commit it).
 3. Run migrations + seed on the test branch, then execute `npm test`.
 
+## AI Performance (Measured Before vs. After)
+
+Identical prompt on `gemini-3.5-flash-lite` via `npm run agent:smoke`:
+
+- **Tokens:** `6,023` → **`3,143`** (**−47.8%**, prompt tokens `5,852` → `2,997`)
+- **Latency:** `14.4 s` → **`5.76 s`** (**−60.0%**, 2.5× faster)
+- **How:** 5-min static MCP tool-schema metadata cache (never caches user auth/data), compact tool descriptions, tighter `compactToolResultForModel` (4 restaurants × 2 dishes), concise system prompt v1.1.0, and bounded 8-message history.
+
 ## Known Limitations
 
 - `TEST_DATABASE_URL` is not configured yet, so 8 real-DB integration tests remain skipped.
+- Interactive Chrome DevTools screenshot verification was blocked because remote debugging (`chrome://inspect/#remote-debugging`) is not enabled on the host machine.
 - Full 40-intent automated evaluation runner is scheduled for Phase 6.
 - `npm audit --omit=dev`: 0 critical advisories; transitive high/moderate advisories remain in `prisma` CLI deps, `next@15` bundled `postcss`, and `zod@3.25` (breaking major upgrades avoided intentionally).
 - All orders, payments, and delivery ETAs are simulated.
