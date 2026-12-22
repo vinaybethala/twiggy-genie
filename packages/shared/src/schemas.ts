@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import {
   CANONICAL_ALLERGENS,
+  DEFAULT_PAGE_LIMIT,
   DIET_VALUES,
   MAX_BUDGET_RUPEES,
+  MAX_ITEM_QUANTITY,
+  MAX_PAGE_LIMIT,
   MIN_BUDGET_RUPEES,
   SUPPORTED_CITIES,
   normalizeAllergen,
@@ -142,7 +145,164 @@ export const evalTokenResponseSchema = z.object({
   token: z.string().min(1),
 });
 
+// ---------------------------------------------------------------------------
+// Phase 2 — Commerce Schemas
+// ---------------------------------------------------------------------------
+
+const optionalBooleanQuerySchema = z.preprocess((value) => {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const lowered = value.trim().toLowerCase();
+    if (lowered === 'true' || lowered === '1') return true;
+    if (lowered === 'false' || lowered === '0') return false;
+  }
+  return value;
+}, z.boolean().optional());
+
+const optionalAllergensQuerySchema = z.preprocess((value) => {
+  if (value === undefined || value === '') return undefined;
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    return value
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+  return value;
+}, allergenListSchema.optional());
+
+export const restaurantIdParamSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Invalid restaurant ID format');
+
+export const dishIdParamSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Invalid dish ID format');
+
+export const orderIdParamSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Invalid order ID format');
+
+export const searchRestaurantsQuerySchema = z
+  .object({
+    city: citySchema.optional(),
+    q: z.string().trim().max(120).optional(),
+    restaurantName: z.string().trim().max(120).optional(),
+    dishName: z.string().trim().max(120).optional(),
+    cuisine: z.string().trim().max(80).optional(),
+    diet: dietSchema.optional(),
+    jainOnly: optionalBooleanQuerySchema,
+    excludeAllergens: optionalAllergensQuerySchema,
+    maxPriceRupees: z.coerce.number().int().min(1).max(MAX_BUDGET_RUPEES).optional(),
+    minRating: z.coerce.number().min(0).max(5).optional(),
+    minSpiceLevel: z.coerce.number().int().min(0).max(5).optional(),
+    maxSpiceLevel: z.coerce.number().int().min(0).max(5).optional(),
+    maxEtaMinutes: z.coerce.number().int().min(1).max(240).optional(),
+    openOnly: optionalBooleanQuerySchema.default(true),
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(DEFAULT_PAGE_LIMIT),
+    offset: z.coerce.number().int().min(0).max(1000).default(0),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.minSpiceLevel === undefined ||
+      data.maxSpiceLevel === undefined ||
+      data.minSpiceLevel <= data.maxSpiceLevel,
+    'minSpiceLevel must be less than or equal to maxSpiceLevel',
+  );
+
+export const menuQuerySchema = z
+  .object({
+    q: z.string().trim().max(120).optional(),
+    diet: dietSchema.optional(),
+    jainOnly: optionalBooleanQuerySchema,
+    excludeAllergens: optionalAllergensQuerySchema,
+    maxPriceRupees: z.coerce.number().int().min(1).max(MAX_BUDGET_RUPEES).optional(),
+    minSpiceLevel: z.coerce.number().int().min(0).max(5).optional(),
+    maxSpiceLevel: z.coerce.number().int().min(0).max(5).optional(),
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(25),
+    offset: z.coerce.number().int().min(0).max(500).default(0),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.minSpiceLevel === undefined ||
+      data.maxSpiceLevel === undefined ||
+      data.minSpiceLevel <= data.maxSpiceLevel,
+    'minSpiceLevel must be less than or equal to maxSpiceLevel',
+  );
+
+export const quantitySchema = z
+  .number({ invalid_type_error: 'Quantity must be a number' })
+  .int('Quantity must be a whole number')
+  .min(1, 'Quantity must be at least 1')
+  .max(MAX_ITEM_QUANTITY, `Quantity cannot exceed ${MAX_ITEM_QUANTITY}`);
+
+export const addCartItemSchema = z
+  .object({
+    dishId: dishIdParamSchema,
+    quantity: quantitySchema.default(1),
+    budgetRupees: budgetRupeesSchema.optional(),
+  })
+  .strict();
+
+export const updateCartItemSchema = z
+  .object({
+    quantity: quantitySchema,
+    budgetRupees: budgetRupeesSchema.optional(),
+  })
+  .strict();
+
+export const previewOrderSchema = z
+  .object({
+    budgetRupees: budgetRupeesSchema.optional(),
+  })
+  .strict();
+
+export const confirmationIdSchema = z
+  .string()
+  .trim()
+  .min(16, 'Confirmation ID is invalid')
+  .max(256, 'Confirmation ID is invalid');
+
+export const confirmHighValueSchema = z
+  .object({
+    confirmationId: confirmationIdSchema,
+  })
+  .strict();
+
+export const placeOrderSchema = z
+  .object({
+    confirmationId: confirmationIdSchema,
+    budgetRupees: budgetRupeesSchema.optional(),
+  })
+  .strict();
+
+export const listOrdersQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(MAX_PAGE_LIMIT).default(DEFAULT_PAGE_LIMIT),
+    offset: z.coerce.number().int().min(0).max(1000).default(0),
+  })
+  .strict();
+
 export type SignupInput = z.infer<typeof signupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type EvalTokenRequestInput = z.infer<typeof evalTokenRequestSchema>;
+export type SearchRestaurantsQuery = z.infer<typeof searchRestaurantsQuerySchema>;
+export type MenuQuery = z.infer<typeof menuQuerySchema>;
+export type AddCartItemInput = z.infer<typeof addCartItemSchema>;
+export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
+export type PreviewOrderInput = z.infer<typeof previewOrderSchema>;
+export type ConfirmHighValueInput = z.infer<typeof confirmHighValueSchema>;
+export type PlaceOrderInput = z.infer<typeof placeOrderSchema>;
+export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;

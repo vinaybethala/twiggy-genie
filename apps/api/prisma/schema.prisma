@@ -25,8 +25,8 @@ enum VegType {
 }
 
 enum OrderStatus {
-  PENDING
-  CONFIRMED
+  PLACED
+  ACCEPTED
   PREPARING
   OUT_FOR_DELIVERY
   DELIVERED
@@ -200,7 +200,7 @@ model Order {
   userId            String      @map("user_id")
   restaurantId      String      @map("restaurant_id")
   confirmationId    String?     @unique @map("confirmation_id")
-  status            OrderStatus @default(CONFIRMED)
+  status            OrderStatus @default(PLACED)
   subtotalPaise     Int         @map("subtotal_paise")
   deliveryFeePaise  Int         @map("delivery_fee_paise")
   totalPaise        Int         @map("total_paise")
@@ -211,6 +211,10 @@ model Order {
   dietSnapshot      Diet        @map("diet_snapshot")
   allergensSnapshot String[]    @default([]) @map("allergens_snapshot")
   placedAt          DateTime    @default(now()) @map("placed_at")
+  acceptedAt        DateTime?   @map("accepted_at")
+  preparingAt       DateTime?   @map("preparing_at")
+  outForDeliveryAt  DateTime?   @map("out_for_delivery_at")
+  deliveredAt       DateTime?   @map("delivered_at")
   cancelledAt       DateTime?   @map("cancelled_at")
   createdAt         DateTime    @default(now()) @map("created_at")
   updatedAt         DateTime    @updatedAt @map("updated_at")

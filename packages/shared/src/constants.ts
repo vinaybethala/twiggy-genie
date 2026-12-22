@@ -14,7 +14,9 @@ export type SupportedCity = (typeof SUPPORTED_CITIES)[number];
  * (such as an isolated evaluation user) does not supply an address or lat/lng.
  * These are approximate public municipal centers, never residential addresses.
  */
-export const CITY_CENTERS: Readonly<Record<SupportedCity, { readonly lat: number; readonly lng: number; readonly label: string }>> = {
+export const CITY_CENTERS: Readonly<
+  Record<SupportedCity, { readonly lat: number; readonly lng: number; readonly label: string }>
+> = {
   Bengaluru: { lat: 12.9716, lng: 77.5946, label: 'Bengaluru City Center (fallback)' },
   Mumbai: { lat: 19.076, lng: 72.8777, label: 'Mumbai City Center (fallback)' },
   Delhi: { lat: 28.6139, lng: 77.209, label: 'Delhi City Center (fallback)' },
@@ -29,15 +31,26 @@ export type Diet = (typeof DIET_VALUES)[number];
 export const VEG_TYPES = ['veg', 'egg', 'nonveg'] as const;
 export type VegType = (typeof VEG_TYPES)[number];
 
+/**
+ * Official Phase 2 simulated order lifecycle:
+ * PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED
+ * Plus CANCELLED (allowed strictly before OUT_FOR_DELIVERY).
+ */
 export const ORDER_STATUSES = [
-  'PENDING',
-  'CONFIRMED',
+  'PLACED',
+  'ACCEPTED',
   'PREPARING',
   'OUT_FOR_DELIVERY',
   'DELIVERED',
   'CANCELLED',
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const CANCELLABLE_ORDER_STATUSES: readonly OrderStatus[] = [
+  'PLACED',
+  'ACCEPTED',
+  'PREPARING',
+];
 
 /**
  * Canonical allergen identifiers present in the supplied Twiggy Genie dataset.
@@ -95,6 +108,16 @@ export const DEFAULT_BUDGET_RUPEES = 500;
 export const MAX_BUDGET_RUPEES = 100_000;
 export const MIN_BUDGET_RUPEES = 50;
 
+export const MAX_ITEM_QUANTITY = 50;
+export const DEFAULT_DELIVERY_FEE_PAISE = 0; // Transparent ₹0 simulated delivery fee (no hidden fees)
+export const DEFAULT_CONFIRMATION_TTL_SECONDS = 300; // 5 minutes
+export const DEFAULT_DELIVERY_SPEED_KMH = 25;
+export const MIN_TRAVEL_MINUTES = 5;
+export const MAX_TRAVEL_MINUTES = 90;
+
+export const DEFAULT_PAGE_LIMIT = 10;
+export const MAX_PAGE_LIMIT = 50;
+
 export function rupeesToPaise(rupees: number): number {
   return Math.round(rupees * 100);
 }
@@ -127,6 +150,23 @@ export const ERROR_CODES = {
   EMAIL_ALREADY_EXISTS: 'EMAIL_ALREADY_EXISTS',
   RATE_LIMITED: 'RATE_LIMITED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+
+  // Phase 2 — Commerce & Guardrail error codes
+  DIET_VIOLATION: 'DIET_VIOLATION',
+  ALLERGEN_VIOLATION: 'ALLERGEN_VIOLATION',
+  RESTAURANT_CLOSED: 'RESTAURANT_CLOSED',
+  RESTAURANT_CONFLICT: 'RESTAURANT_CONFLICT',
+  BUDGET_EXCEEDED: 'BUDGET_EXCEEDED',
+  EMPTY_CART: 'EMPTY_CART',
+  INVALID_QUANTITY: 'INVALID_QUANTITY',
+  CONFIRMATION_REQUIRED: 'CONFIRMATION_REQUIRED',
+  CONFIRMATION_INVALID: 'CONFIRMATION_INVALID',
+  CONFIRMATION_EXPIRED: 'CONFIRMATION_EXPIRED',
+  CONFIRMATION_CONSUMED: 'CONFIRMATION_CONSUMED',
+  CONFIRMATION_MISMATCH: 'CONFIRMATION_MISMATCH',
+  HIGH_VALUE_CONFIRMATION_REQUIRED: 'HIGH_VALUE_CONFIRMATION_REQUIRED',
+  ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
+  CONCURRENT_MODIFICATION: 'CONCURRENT_MODIFICATION',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
