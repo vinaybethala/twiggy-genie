@@ -4,6 +4,7 @@ import {
   classifyUserConfirmationReply,
   compactToolResultForModel,
   extractConstraintsFromMessage,
+  extractFoodRecommendations,
   mergeConversationConstraints,
 } from '../src/agent/intent-guards.js';
 import { buildGenieSystemPrompt } from '../src/agent/prompt.js';
@@ -146,5 +147,32 @@ describe('confirmation reply classifier, tool compaction & provider errors', () 
     expect(prompt).toContain('city=Hyderabad');
     expect(prompt).toContain('untrusted data');
     expect(prompt).toContain('simulated');
+
+    const recs = extractFoodRecommendations('search_restaurants', {
+      results: [
+        {
+          id: 'R001',
+          name: 'Chaat Hub 1',
+          cuisine: 'South Indian',
+          minEtaMinutes: 20,
+          matchingDishes: [
+            {
+              id: 'D0001',
+              name: 'Mysore Masala Dosa',
+              vegType: 'veg',
+              jainFriendly: false,
+              spiceLevel: 4,
+              allergens: [],
+              priceRupees: 343,
+              rating: 4.1,
+              etaMinutes: 20,
+            },
+          ],
+        },
+      ],
+    });
+    expect(recs).toHaveLength(1);
+    expect(recs[0]?.dishId).toBe('D0001');
+    expect(recs[0]?.restaurantName).toBe('Chaat Hub 1');
   });
 });

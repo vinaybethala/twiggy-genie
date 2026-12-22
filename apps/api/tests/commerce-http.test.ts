@@ -55,6 +55,7 @@ describe('commerce REST security & input validation', () => {
       { method: 'post', path: '/api/orders/place' },
       { method: 'get', path: '/api/orders' },
       { method: 'get', path: '/api/orders/ord_123' },
+      { method: 'get', path: '/api/orders/ord_123/stream' },
       { method: 'post', path: '/api/orders/ord_123/cancel' },
     ];
 

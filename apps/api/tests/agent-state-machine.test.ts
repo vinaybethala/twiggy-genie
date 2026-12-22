@@ -155,6 +155,7 @@ describe('deterministic confirmation state machine (mocked MCP + zero LLM quota)
       },
       pendingExpiresAt: future,
       pendingRequiresHighValue: true,
+      pendingCartVersion: 2,
       stateVersion: 1,
       createdAt: now,
       updatedAt: now,
@@ -178,12 +179,37 @@ describe('deterministic confirmation state machine (mocked MCP + zero LLM quota)
       }),
     ).rejects.toThrow(/not found/i);
 
+    // Delayed/replayed confirm with stale expectedStateVersion MUST be rejected!
+    await expect(
+      service.handleConfirmationAction({
+        userId: 'usr_a',
+        conversationId: 'conv_hv',
+        action: 'confirm',
+        expectedStateVersion: 99,
+        bearerToken: 'tok',
+        emit: () => {},
+      }),
+    ).rejects.toThrow(/outdated/i);
+
+    // Mismatched expectedCartVersion MUST be rejected!
+    await expect(
+      service.handleConfirmationAction({
+        userId: 'usr_a',
+        conversationId: 'conv_hv',
+        action: 'confirm',
+        expectedCartVersion: 1,
+        bearerToken: 'tok',
+        emit: () => {},
+      }),
+    ).rejects.toThrow(/cart version/i);
+
     // First approval moves to AWAITING_HIGH_VALUE_CONFIRMATION WITHOUT calling place_order!
     const events1: AgentSseEvent[] = [];
     const r1 = await service.handleConfirmationAction({
       userId: 'usr_a',
       conversationId: 'conv_hv',
       action: 'confirm',
+      expectedStateVersion: 1,
       bearerToken: 'tok',
       emit: (e) => events1.push(e),
     });
@@ -197,6 +223,7 @@ describe('deterministic confirmation state machine (mocked MCP + zero LLM quota)
       userId: 'usr_a',
       conversationId: 'conv_hv',
       action: 'confirm',
+      expectedStateVersion: 2,
       bearerToken: 'tok',
       emit: (e) => events2.push(e),
     });
