@@ -346,7 +346,11 @@ export default function GeniePage() {
     setAddingDishId(rec.dishId);
     setError(null);
     try {
-      const { cart: updated } = await apiClient.addToCart({ dishId: rec.dishId, quantity: 1 });
+      const { cart: updated } = await apiClient.addToCart({
+        dishId: rec.dishId,
+        quantity: 1,
+        ...(activeId ? { conversationId: activeId } : {}),
+      });
       setCart(updated);
       setPendingPreview(null);
       if (confirmationState === 'AWAITING_CONFIRMATION' || confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION') {

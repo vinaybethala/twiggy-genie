@@ -17,8 +17,10 @@ import {
   assertDietCompatible,
   assertQuantityValid,
   assertRestaurantOpen,
+  mergeAllergensStrict,
   requiresHighValueConfirmation,
   resolveActiveBudgetPaise,
+  resolveEffectiveDiet,
 } from '../guardrails/index.js';
 import { AppError } from '../middleware/error.js';
 import {
@@ -255,9 +257,37 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           });
         }
 
+        // If quick-adding from a Genie conversation, also enforce stricter turn-level
+        // diet, allergen, and budget constraints persisted on that owned conversation.
+        let effectiveDiet = profile.diet as Diet;
+        let effectiveAllergens = profile.allergens;
+        let maxBudgetPaise = profile.defaultBudgetPaise;
+
+        if (input.conversationId) {
+          const conv = await tx.conversation.findFirst({
+            where: { id: input.conversationId, userId },
+            select: {
+              activeDiet: true,
+              activeAllergens: true,
+              activeBudgetPaise: true,
+            },
+          });
+          if (conv) {
+            if (conv.activeDiet) {
+              effectiveDiet = resolveEffectiveDiet(effectiveDiet, conv.activeDiet as Diet);
+            }
+            if (conv.activeAllergens.length > 0) {
+              effectiveAllergens = mergeAllergensStrict(effectiveAllergens, conv.activeAllergens);
+            }
+            if (conv.activeBudgetPaise !== null) {
+              maxBudgetPaise = Math.min(maxBudgetPaise, conv.activeBudgetPaise);
+            }
+          }
+        }
+
         assertRestaurantOpen(dish.restaurant);
-        assertDietCompatible(dish, profile.diet as Diet);
-        assertAllergenSafe(dish, profile.allergens);
+        assertDietCompatible(dish, effectiveDiet);
+        assertAllergenSafe(dish, effectiveAllergens);
 
         if (cart.items.length > 0 && cart.restaurantId && cart.restaurantId !== dish.restaurantId) {
           throw new AppError(
@@ -281,10 +311,7 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         );
         const projectedTotal =
           existingSubtotal + dish.pricePaise * input.quantity + DEFAULT_DELIVERY_FEE_PAISE;
-        const activeBudgetPaise = resolveActiveBudgetPaise(
-          profile.defaultBudgetPaise,
-          input.budgetRupees,
-        );
+        const activeBudgetPaise = resolveActiveBudgetPaise(maxBudgetPaise, input.budgetRupees);
         assertBudgetNotExceeded(projectedTotal, activeBudgetPaise);
 
         await claimCartVersion(tx, cart.id, userId, cart.version, dish.restaurantId);

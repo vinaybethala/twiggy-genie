@@ -252,6 +252,13 @@ export const addCartItemSchema = z
     dishId: dishIdParamSchema,
     quantity: quantitySchema.default(1),
     budgetRupees: budgetRupeesSchema.optional(),
+    conversationId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Invalid conversation ID format')
+      .optional(),
   })
   .strict();
 
