@@ -35,7 +35,15 @@ export function createCorsMiddleware(env: AppEnv) {
       callback(new AppError(403, ERROR_CODES.FORBIDDEN, 'Origin is not allowed by CORS policy'));
     },
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'Mcp-Session-Id',
+      'Mcp-Protocol-Version',
+      'Last-Event-Id',
+    ],
+    exposedHeaders: ['Mcp-Session-Id', 'Mcp-Protocol-Version'],
     credentials: true,
     maxAge: 600,
   };

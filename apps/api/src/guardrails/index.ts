@@ -185,21 +185,34 @@ export function assertQuantityValid(quantity: number): void {
 }
 
 /**
- * Budget policy:
- * - Active budget defaults to the user's stored `profile.defaultBudgetPaise`.
- * - If the caller explicitly passes `explicitBudgetRupees` for the current
- *   cart/order request, that explicit budget governs the request (allowing,
- *   for example, an explicit bulk office order while still strictly capping it).
- * - Neither budget is ever silently exceeded.
+ * Budget policy (hardened for Phase 3 MCP safety):
+ * - Default authorized budget comes strictly from persisted `profile.defaultBudgetPaise`.
+ * - Request/tool argument `requestedBudgetRupees` may only TIGHTEN (lower) the
+ *   active budget for the current request.
+ * - Any attempt to pass a budget higher than the user's persisted authorized
+ *   budget is rejected with `BUDGET_INCREASE_FORBIDDEN`. Raising the budget
+ *   requires explicit user action via authenticated `PATCH /api/profile`.
  */
 export function resolveActiveBudgetPaise(
   profileDefaultBudgetPaise: number,
-  explicitBudgetRupees?: number,
+  requestedBudgetRupees?: number,
 ): number {
-  if (explicitBudgetRupees !== undefined) {
-    return rupeesToPaise(explicitBudgetRupees);
+  if (requestedBudgetRupees === undefined) {
+    return profileDefaultBudgetPaise;
   }
-  return profileDefaultBudgetPaise;
+  const requestedPaise = rupeesToPaise(requestedBudgetRupees);
+  if (requestedPaise > profileDefaultBudgetPaise) {
+    throw new AppError(
+      400,
+      ERROR_CODES.BUDGET_INCREASE_FORBIDDEN,
+      `Requested budget (₹${(requestedPaise / 100).toFixed(2)}) exceeds your authorized profile budget (₹${(profileDefaultBudgetPaise / 100).toFixed(2)}). Update your profile explicitly to authorize a higher budget.`,
+      {
+        requestedBudgetPaise: requestedPaise,
+        authorizedBudgetPaise: profileDefaultBudgetPaise,
+      },
+    );
+  }
+  return requestedPaise;
 }
 
 export function assertBudgetNotExceeded(totalPaise: number, activeBudgetPaise: number): void {

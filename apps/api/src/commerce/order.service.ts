@@ -138,13 +138,15 @@ function toOrderDto(order: {
   };
 }
 
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
+
 export function createOrderService(prisma: PrismaClient, config: OrderServiceConfig) {
   const now = (): Date => (config.clock ? config.clock() : new Date());
 
   async function validateCartForCheckout(
     client: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0] | PrismaClient,
     userId: string,
-    explicitBudgetRupees?: number,
+    requestedBudgetRupees?: number,
   ) {
     const { profile, cart } = await loadCartWithDetails(client, userId);
 
@@ -162,9 +164,10 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
       assertAllergenSafe(item.dish, allergens);
     }
 
+    // Hardened budget policy: requestedBudgetRupees may only tighten the persisted profile budget.
     const activeBudgetPaise = resolveActiveBudgetPaise(
       profile.defaultBudgetPaise,
-      explicitBudgetRupees,
+      requestedBudgetRupees,
     );
     const cartDto = formatCartDto({
       profile,
@@ -189,6 +192,7 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
       subtotalPaise: cartDto.subtotalPaise,
       deliveryFeePaise: cartDto.deliveryFeePaise,
       totalPaise: cartDto.totalPaise,
+      budgetPaise: activeBudgetPaise,
       deliveryAddress: profile.address,
       deliveryLat: userCoords.lat,
       deliveryLng: userCoords.lng,
@@ -210,8 +214,6 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
 
   /**
    * Synchronizes an order's monotonic timestamp-based simulated status atomically.
-   * Uses a conditional WHERE clause so concurrent reads or cancellations never
-   * regress or overwrite terminal states.
    */
   async function syncOrderLifecycle(orderId: string, userId: string, currentTime: Date) {
     const order = await prisma.order.findFirst({
@@ -259,12 +261,127 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
 
   return {
     /**
-     * Reusable for POST /api/orders/preview and future MCP tool `preview_order`.
-     * NEVER creates an actual Order row.
+     * Reusable for POST /api/orders/preview and MCP tool `preview_order`.
+     * NEVER creates an Order row.
+     *
+     * Supports two-stage high-value (> ₹2,000) confirmation within the 8 mandatory MCP tools:
+     * - Stage 1 (no `reconfirmConfirmationId`): creates preview Confirmation (unconfirmed).
+     * - Stage 2 (with `reconfirmConfirmationId` = Stage 1 token): validates Stage 1,
+     *   atomically consumes Stage 1, and mints a fresh Stage 2 Confirmation marked
+     *   with `highValueConfirmedAt` so `place_order` can proceed.
      */
     async previewOrder(userId: string, input: PreviewOrderInput = {}): Promise<OrderPreviewDto> {
-      const checked = await validateCartForCheckout(prisma, userId, input.budgetRupees);
       const currentTime = now();
+
+      if (input.reconfirmConfirmationId) {
+        return prisma.$transaction(async (tx) => {
+          const checked = await validateCartForCheckout(tx, userId, input.budgetRupees);
+          const stage1Hash = hashConfirmationToken(input.reconfirmConfirmationId!);
+          const stage1 = await tx.confirmation.findUnique({ where: { tokenHash: stage1Hash } });
+
+          if (!stage1) {
+            throw new AppError(
+              400,
+              ERROR_CODES.CONFIRMATION_INVALID,
+              'Stage 1 confirmation ID is invalid.',
+            );
+          }
+          if (stage1.userId !== userId) {
+            throw new AppError(
+              403,
+              ERROR_CODES.CONFIRMATION_MISMATCH,
+              'Confirmation ID does not belong to the authenticated user.',
+            );
+          }
+          if (stage1.consumedAt !== null) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFIRMATION_CONSUMED,
+              'Stage 1 confirmation ID has already been used.',
+            );
+          }
+          if (stage1.expiresAt.getTime() <= currentTime.getTime()) {
+            throw new AppError(
+              400,
+              ERROR_CODES.CONFIRMATION_EXPIRED,
+              'Stage 1 confirmation ID has expired. Preview the order again.',
+            );
+          }
+          if (
+            stage1.cartId !== checked.cart.id ||
+            stage1.cartVersion !== checked.cart.version ||
+            stage1.previewFingerprint !== checked.previewFingerprint ||
+            stage1.amountPaise !== checked.cartDto.totalPaise
+          ) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFIRMATION_MISMATCH,
+              'Order terms changed after Stage 1 preview. Preview the order again.',
+            );
+          }
+
+          // Consume Stage 1 atomically so it cannot be replayed.
+          const consumed = await tx.confirmation.updateMany({
+            where: {
+              id: stage1.id,
+              userId,
+              consumedAt: null,
+              expiresAt: { gt: currentTime },
+            },
+            data: { consumedAt: currentTime },
+          });
+          if (consumed.count !== 1) {
+            throw new AppError(
+              409,
+              ERROR_CODES.CONFIRMATION_CONSUMED,
+              'Stage 1 confirmation ID has already been consumed.',
+            );
+          }
+
+          const stage2Token = generateConfirmationToken();
+          const stage2Hash = hashConfirmationToken(stage2Token);
+          const expiresAt = new Date(currentTime.getTime() + config.confirmationTtlSeconds * 1000);
+          const requiresHighValue = requiresHighValueConfirmation(checked.cartDto.totalPaise);
+
+          await tx.confirmation.create({
+            data: {
+              tokenHash: stage2Hash,
+              userId,
+              cartId: checked.cart.id,
+              cartVersion: checked.cart.version,
+              previewFingerprint: checked.previewFingerprint,
+              amountPaise: checked.cartDto.totalPaise,
+              requiresHighValueReconfirm: requiresHighValue,
+              highValueConfirmedAt: currentTime,
+              expiresAt,
+            },
+          });
+
+          return {
+            confirmationId: stage2Token,
+            expiresAt: expiresAt.toISOString(),
+            cartId: checked.cart.id,
+            cartVersion: checked.cart.version,
+            restaurant: checked.cartDto.restaurant!,
+            items: checked.cartDto.items,
+            subtotalPaise: checked.cartDto.subtotalPaise,
+            subtotalRupees: checked.cartDto.subtotalRupees,
+            deliveryFeePaise: checked.cartDto.deliveryFeePaise,
+            deliveryFeeRupees: checked.cartDto.deliveryFeeRupees,
+            totalPaise: checked.cartDto.totalPaise,
+            totalRupees: checked.cartDto.totalRupees,
+            eta: checked.cartDto.eta!,
+            budgetPaise: checked.activeBudgetPaise,
+            budgetRupees: paiseToRupees(checked.activeBudgetPaise),
+            requiresHighValueReconfirm: requiresHighValue,
+            highValueConfirmed: true,
+            dietSnapshot: checked.diet,
+            allergensSnapshot: checked.allergens,
+          };
+        }, TX_OPTIONS);
+      }
+
+      const checked = await validateCartForCheckout(prisma, userId, input.budgetRupees);
       const rawToken = generateConfirmationToken();
       const tokenHash = hashConfirmationToken(rawToken);
       const expiresAt = new Date(currentTime.getTime() + config.confirmationTtlSeconds * 1000);
@@ -308,10 +425,7 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
     },
 
     /**
-     * Explicit second confirmation step for orders strictly above ₹2,000.
-     * Trust boundary: this endpoint records the second confirmation step on the
-     * server-side Confirmation row; the future Genie agent MUST require an
-     * explicit user interaction before invoking this step.
+     * Explicit REST high-value confirmation endpoint (kept for Phase 2 UI compatibility).
      */
     async confirmHighValueOrder(
       userId: string,
@@ -382,9 +496,12 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
     },
 
     /**
-     * Reusable for POST /api/orders/place and future MCP tool `place_order`.
-     * Atomically consumes the confirmation token, creates the Order and immutable
-     * OrderItem snapshots, clears the cart, and increments cart version.
+     * Reusable for POST /api/orders/place and MCP tool `place_order`.
+     * Concurrency hardening (Phase 3):
+     *   Atomically claims the Cart row by expected `version` FIRST inside the
+     *   transaction (row-level lock in PostgreSQL), AND atomically consumes the
+     *   Confirmation row. Even two concurrent calls using *DIFFERENT* valid
+     *   confirmation IDs for the same cart version cannot produce duplicate orders.
      */
     async placeOrder(userId: string, input: PlaceOrderInput): Promise<OrderDto> {
       const currentTime = now();
@@ -420,7 +537,6 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
           );
         }
 
-        // Revalidate current cart + user profile safety + availability + budget.
         const checked = await validateCartForCheckout(tx, userId, input.budgetRupees);
 
         if (confirmation.cartId !== checked.cart.id) {
@@ -444,7 +560,7 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
           throw new AppError(
             409,
             ERROR_CODES.CONFIRMATION_MISMATCH,
-            'Order terms (prices, items, delivery details, or dietary profile) changed after preview. Please preview again.',
+            'Order terms (prices, items, budget, delivery details, or dietary profile) changed after preview. Please preview again.',
           );
         }
 
@@ -456,7 +572,7 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
           throw new AppError(
             409,
             ERROR_CODES.HIGH_VALUE_CONFIRMATION_REQUIRED,
-            'Orders above ₹2,000 require an explicit additional confirmation step before placement.',
+            'Orders above ₹2,000 require explicit second-step confirmation. Ask the user to confirm, then call preview_order with reconfirmConfirmationId set to this confirmationId to obtain the final placement token.',
             {
               totalPaise: checked.cartDto.totalPaise,
               thresholdPaise: 200_000,
@@ -464,15 +580,34 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
           );
         }
 
-        // Atomic single-use confirmation consumption — prevents duplicate orders
-        // even under concurrent requests hitting the same confirmation token.
+        // 1) Atomic cart version claim — blocks concurrent calls even with DIFFERENT confirmation IDs!
+        const claimedCart = await tx.cart.updateMany({
+          where: {
+            id: checked.cart.id,
+            userId,
+            version: confirmation.cartVersion,
+          },
+          data: {
+            restaurantId: null,
+            version: { increment: 1 },
+          },
+        });
+        if (claimedCart.count !== 1) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONCURRENT_MODIFICATION,
+            'Another order or cart mutation was processed concurrently. Please preview again.',
+          );
+        }
+
+        // 2) Atomic single-use confirmation consumption.
         const consumed = await tx.confirmation.updateMany({
           where: {
             id: confirmation.id,
             userId,
             consumedAt: null,
             expiresAt: { gt: currentTime },
-            cartVersion: checked.cart.version,
+            cartVersion: confirmation.cartVersion,
           },
           data: {
             consumedAt: currentTime,
@@ -519,16 +654,9 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
         });
 
         await tx.cartItem.deleteMany({ where: { cartId: checked.cart.id } });
-        await tx.cart.update({
-          where: { id: checked.cart.id },
-          data: {
-            restaurantId: null,
-            version: { increment: 1 },
-          },
-        });
 
         return toOrderDto(order);
-      });
+      }, TX_OPTIONS);
     },
 
     async listOrders(userId: string, query: ListOrdersQuery): Promise<ListOrdersResponseDto> {
@@ -561,7 +689,7 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
     },
 
     /**
-     * Reusable for GET /api/orders/:orderId and future MCP tool `track_order`.
+     * Reusable for GET /api/orders/:orderId and MCP tool `track_order`.
      */
     async trackOrder(userId: string, orderId: string): Promise<OrderDto> {
       const synced = await syncOrderLifecycle(orderId, userId, now());
@@ -574,10 +702,7 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
     },
 
     /**
-     * Reusable for POST /api/orders/:orderId/cancel and future MCP tool `cancel_order`.
-     * Cancellation policy: allowed strictly before OUT_FOR_DELIVERY
-     * (PLACED, ACCEPTED, PREPARING). Repeated cancellation on an already-cancelled
-     * order is idempotent and safely returns the cancelled order.
+     * Reusable for POST /api/orders/:orderId/cancel and MCP tool `cancel_order`.
      */
     async cancelOrder(userId: string, orderId: string): Promise<OrderDto> {
       const currentTime = now();

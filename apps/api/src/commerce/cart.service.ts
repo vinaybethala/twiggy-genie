@@ -32,10 +32,7 @@ export interface CartServiceConfig {
   deliverySpeedKmh: number;
 }
 
-type DbClient = Pick<
-  PrismaClient,
-  'profile' | 'cart' | 'cartItem' | 'dish'
->;
+type DbClient = Pick<PrismaClient, 'profile' | 'cart' | 'cartItem' | 'dish'>;
 
 export async function loadCartWithDetails(client: DbClient, userId: string) {
   const [profile, existingCart] = await Promise.all([
@@ -116,14 +113,12 @@ export async function loadCartWithDetails(client: DbClient, userId: string) {
   return { profile, cart };
 }
 
-export function formatCartDto(
-  params: {
-    profile: Awaited<ReturnType<typeof loadCartWithDetails>>['profile'];
-    cart: Awaited<ReturnType<typeof loadCartWithDetails>>['cart'];
-    budgetPaise: number;
-    deliverySpeedKmh: number;
-  },
-): CartDto {
+export function formatCartDto(params: {
+  profile: Awaited<ReturnType<typeof loadCartWithDetails>>['profile'];
+  cart: Awaited<ReturnType<typeof loadCartWithDetails>>['cart'];
+  budgetPaise: number;
+  deliverySpeedKmh: number;
+}): CartDto {
   const { profile, cart, budgetPaise, deliverySpeedKmh } = params;
   const userCoords = resolveUserCoordinates(profile);
 
@@ -194,14 +189,41 @@ export function formatCartDto(
   };
 }
 
+/**
+ * Atomically bumps cart.version using optimistic concurrency control.
+ * If another transaction mutated the cart simultaneously, throws 409 so the
+ * current transaction rolls back cleanly with zero partial writes.
+ */
+async function claimCartVersion(
+  tx: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0],
+  cartId: string,
+  userId: string,
+  expectedVersion: number,
+  restaurantId: string | null,
+): Promise<void> {
+  const claimed = await tx.cart.updateMany({
+    where: { id: cartId, userId, version: expectedVersion },
+    data: { restaurantId, version: { increment: 1 } },
+  });
+  if (claimed.count !== 1) {
+    throw new AppError(
+      409,
+      ERROR_CODES.CONCURRENT_MODIFICATION,
+      'Your cart was modified concurrently. Please retry the operation.',
+    );
+  }
+}
+
+const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
+
 export function createCartService(prisma: PrismaClient, config: CartServiceConfig) {
   return {
     /**
-     * Reusable for GET /api/cart and future MCP tool `view_cart`.
+     * Reusable for GET /api/cart and MCP tool `view_cart`.
      */
-    async getCart(userId: string, explicitBudgetRupees?: number): Promise<CartDto> {
+    async getCart(userId: string, requestedBudgetRupees?: number): Promise<CartDto> {
       const { profile, cart } = await loadCartWithDetails(prisma, userId);
-      const budgetPaise = resolveActiveBudgetPaise(profile.defaultBudgetPaise, explicitBudgetRupees);
+      const budgetPaise = resolveActiveBudgetPaise(profile.defaultBudgetPaise, requestedBudgetRupees);
       return formatCartDto({
         profile,
         cart,
@@ -211,9 +233,8 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
     },
 
     /**
-     * Reusable for POST /api/cart/items and future MCP tool `add_to_cart`.
-     * Enforces single-restaurant cart policy (returns 409 RESTAURANT_CONFLICT
-     * rather than silently clearing the existing cart).
+     * Reusable for POST /api/cart/items and MCP tool `add_to_cart` (action: add).
+     * Enforces single-restaurant cart policy and optimistic version locking.
      */
     async addToCart(userId: string, input: AddCartItemInput): Promise<CartDto> {
       assertQuantityValid(input.quantity);
@@ -234,7 +255,6 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           });
         }
 
-        // Deterministic safety checks BEFORE mutating cart state.
         assertRestaurantOpen(dish.restaurant);
         assertDietCompatible(dish, profile.diet as Diet);
         assertAllergenSafe(dish, profile.allergens);
@@ -259,13 +279,15 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           (sum, item) => sum + item.dish.pricePaise * item.quantity,
           0,
         );
-        const projectedSubtotal = existingSubtotal + dish.pricePaise * input.quantity;
-        const projectedTotal = projectedSubtotal + DEFAULT_DELIVERY_FEE_PAISE;
+        const projectedTotal =
+          existingSubtotal + dish.pricePaise * input.quantity + DEFAULT_DELIVERY_FEE_PAISE;
         const activeBudgetPaise = resolveActiveBudgetPaise(
           profile.defaultBudgetPaise,
           input.budgetRupees,
         );
         assertBudgetNotExceeded(projectedTotal, activeBudgetPaise);
+
+        await claimCartVersion(tx, cart.id, userId, cart.version, dish.restaurantId);
 
         if (existingItem) {
           await tx.cartItem.update({
@@ -282,13 +304,97 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           });
         }
 
-        await tx.cart.update({
-          where: { id: cart.id },
-          data: {
-            restaurantId: dish.restaurantId,
-            version: { increment: 1 },
-          },
+        const updated = await loadCartWithDetails(tx, userId);
+        return formatCartDto({
+          profile: updated.profile,
+          cart: updated.cart,
+          budgetPaise: activeBudgetPaise,
+          deliverySpeedKmh: config.deliverySpeedKmh,
         });
+      }, TX_OPTIONS);
+    },
+
+    /**
+     * Atomically replaces one dish in the cart with another dish.
+     * Supports multi-turn conversational modifications without silently clearing unrelated items.
+     */
+    async replaceCartItem(
+      userId: string,
+      removeDishId: string,
+      newDishId: string,
+      quantity: number,
+      requestedBudgetRupees?: number,
+    ): Promise<CartDto> {
+      assertQuantityValid(quantity);
+
+      return prisma.$transaction(async (tx) => {
+        const { profile, cart } = await loadCartWithDetails(tx, userId);
+        const oldItem = cart.items.find((i) => i.dishId === removeDishId);
+        if (!oldItem) {
+          throw new AppError(
+            404,
+            ERROR_CODES.NOT_FOUND,
+            `Dish "${removeDishId}" is not in your cart.`,
+            { dishId: removeDishId },
+          );
+        }
+
+        const newDish = await tx.dish.findUnique({
+          where: { id: newDishId },
+          include: { restaurant: { select: SAFE_RESTAURANT_SELECT } },
+        });
+        if (!newDish) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, `Dish "${newDishId}" was not found.`, {
+            dishId: newDishId,
+          });
+        }
+
+        assertRestaurantOpen(newDish.restaurant);
+        assertDietCompatible(newDish, profile.diet as Diet);
+        assertAllergenSafe(newDish, profile.allergens);
+
+        const remainingItems = cart.items.filter((i) => i.dishId !== removeDishId);
+        if (remainingItems.length > 0 && cart.restaurantId && cart.restaurantId !== newDish.restaurantId) {
+          throw new AppError(
+            409,
+            ERROR_CODES.RESTAURANT_CONFLICT,
+            `Replacement dish belongs to "${newDish.restaurant.name}" (${newDish.restaurantId}), which conflicts with other items from ${cart.restaurantId}.`,
+            {
+              currentRestaurantId: cart.restaurantId,
+              requestedRestaurantId: newDish.restaurantId,
+            },
+          );
+        }
+
+        const existingTarget = remainingItems.find((i) => i.dishId === newDishId);
+        const nextQty = (existingTarget?.quantity ?? 0) + quantity;
+        assertQuantityValid(nextQty);
+
+        const remainingSubtotal = remainingItems.reduce(
+          (sum, item) => sum + item.dish.pricePaise * item.quantity,
+          0,
+        );
+        const projectedTotal =
+          remainingSubtotal + newDish.pricePaise * quantity + DEFAULT_DELIVERY_FEE_PAISE;
+        const activeBudgetPaise = resolveActiveBudgetPaise(
+          profile.defaultBudgetPaise,
+          requestedBudgetRupees,
+        );
+        assertBudgetNotExceeded(projectedTotal, activeBudgetPaise);
+
+        await claimCartVersion(tx, cart.id, userId, cart.version, newDish.restaurantId);
+        await tx.cartItem.delete({ where: { id: oldItem.id } });
+
+        if (existingTarget) {
+          await tx.cartItem.update({
+            where: { id: existingTarget.id },
+            data: { quantity: nextQty },
+          });
+        } else {
+          await tx.cartItem.create({
+            data: { cartId: cart.id, dishId: newDish.id, quantity },
+          });
+        }
 
         const updated = await loadCartWithDetails(tx, userId);
         return formatCartDto({
@@ -297,7 +403,7 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           budgetPaise: activeBudgetPaise,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
-      });
+      }, TX_OPTIONS);
     },
 
     async updateCartItem(
@@ -312,12 +418,9 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         const existingItem = cart.items.find((i) => i.dishId === dishId);
 
         if (!existingItem) {
-          throw new AppError(
-            404,
-            ERROR_CODES.NOT_FOUND,
-            `Dish "${dishId}" is not in your cart.`,
-            { dishId },
-          );
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, `Dish "${dishId}" is not in your cart.`, {
+            dishId,
+          });
         }
 
         if (!cart.restaurant) {
@@ -339,14 +442,11 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         );
         assertBudgetNotExceeded(projectedTotal, activeBudgetPaise);
 
+        await claimCartVersion(tx, cart.id, userId, cart.version, cart.restaurantId);
+
         await tx.cartItem.update({
           where: { id: existingItem.id },
           data: { quantity: input.quantity },
-        });
-
-        await tx.cart.update({
-          where: { id: cart.id },
-          data: { version: { increment: 1 } },
         });
 
         const updated = await loadCartWithDetails(tx, userId);
@@ -356,7 +456,7 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           budgetPaise: activeBudgetPaise,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
-      });
+      }, TX_OPTIONS);
     },
 
     async removeCartItem(userId: string, dishId: string): Promise<CartDto> {
@@ -365,24 +465,20 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         const existingItem = cart.items.find((i) => i.dishId === dishId);
 
         if (!existingItem) {
-          throw new AppError(
-            404,
-            ERROR_CODES.NOT_FOUND,
-            `Dish "${dishId}" is not in your cart.`,
-            { dishId },
-          );
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, `Dish "${dishId}" is not in your cart.`, {
+            dishId,
+          });
         }
 
-        await tx.cartItem.delete({ where: { id: existingItem.id } });
-
         const remainingCount = cart.items.length - 1;
-        await tx.cart.update({
-          where: { id: cart.id },
-          data: {
-            restaurantId: remainingCount === 0 ? null : cart.restaurantId,
-            version: { increment: 1 },
-          },
-        });
+        await claimCartVersion(
+          tx,
+          cart.id,
+          userId,
+          cart.version,
+          remainingCount === 0 ? null : cart.restaurantId,
+        );
+        await tx.cartItem.delete({ where: { id: existingItem.id } });
 
         const updated = await loadCartWithDetails(tx, userId);
         return formatCartDto({
@@ -391,21 +487,15 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           budgetPaise: profile.defaultBudgetPaise,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
-      });
+      }, TX_OPTIONS);
     },
 
     async clearCart(userId: string): Promise<CartDto> {
       return prisma.$transaction(async (tx) => {
         const { profile, cart } = await loadCartWithDetails(tx, userId);
 
+        await claimCartVersion(tx, cart.id, userId, cart.version, null);
         await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-        await tx.cart.update({
-          where: { id: cart.id },
-          data: {
-            restaurantId: null,
-            version: { increment: 1 },
-          },
-        });
 
         const updated = await loadCartWithDetails(tx, userId);
         return formatCartDto({
@@ -414,7 +504,7 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           budgetPaise: profile.defaultBudgetPaise,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
-      });
+      }, TX_OPTIONS);
     },
   };
 }

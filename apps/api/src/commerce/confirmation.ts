@@ -14,6 +14,7 @@ export interface PreviewFingerprintInput {
   subtotalPaise: number;
   deliveryFeePaise: number;
   totalPaise: number;
+  budgetPaise: number;
   deliveryAddress: string | null;
   deliveryLat: number;
   deliveryLng: number;
@@ -50,6 +51,7 @@ export function computePreviewFingerprint(input: PreviewFingerprintInput): strin
     subtotalPaise: input.subtotalPaise,
     deliveryFeePaise: input.deliveryFeePaise,
     totalPaise: input.totalPaise,
+    budgetPaise: input.budgetPaise,
     deliveryAddress: input.deliveryAddress ?? null,
     deliveryLat: Number(input.deliveryLat.toFixed(6)),
     deliveryLng: Number(input.deliveryLng.toFixed(6)),

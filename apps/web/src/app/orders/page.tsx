@@ -209,8 +209,9 @@ export default function OrdersPage() {
               min={50}
               value={budgetOverride}
               onChange={(e) => setBudgetOverride(e.target.value)}
-              placeholder="Order budget (₹)"
-              aria-label="Explicit order budget override in rupees"
+              placeholder="Lower cap (₹)"
+              title="Optional tighter cap (cannot exceed your profile budget)"
+              aria-label="Optional lower budget cap in rupees"
               className="w-36 rounded-md border border-stone-300 px-2.5 py-1 text-xs"
             />
             {cart && cart.items.length > 0 && (
