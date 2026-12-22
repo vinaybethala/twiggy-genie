@@ -97,7 +97,8 @@ describe('deterministic safety guardrails', () => {
     expect(() => assertQuantityValid(10)).not.toThrow();
 
     expect(resolveActiveBudgetPaise(40_000)).toBe(40_000);
-    expect(resolveActiveBudgetPaise(40_000, 3000)).toBe(300_000);
+    expect(resolveActiveBudgetPaise(40_000, 300)).toBe(30_000);
+    expect(() => resolveActiveBudgetPaise(40_000, 3000)).toThrow(/authorized profile budget/i);
     expect(() => assertBudgetNotExceeded(50_000, 50_000)).not.toThrow();
     expect(() => assertBudgetNotExceeded(50_001, 50_000)).toThrow(/exceeds/i);
 
@@ -168,6 +169,7 @@ describe('confirmation tokens, fingerprinting, log redaction, and safe DTO mappi
       subtotalPaise: 91500,
       deliveryFeePaise: 0,
       totalPaise: 91500,
+      budgetPaise: 100000,
       deliveryAddress: null,
       deliveryLat: 12.9716,
       deliveryLng: 77.5946,
