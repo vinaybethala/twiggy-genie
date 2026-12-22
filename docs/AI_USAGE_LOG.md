@@ -37,3 +37,33 @@ This log records actual AI assistance used during development, what was generate
 - `npm test`: `5 passed | 2 skipped (7)` files — **`26 passed | 6 skipped (32)` tests** (real DB integration suites skipped pending `TEST_DATABASE_URL`).
 - `npm run build:api` & `npm run build:web`: both passed (Next.js 15.5.31 static prerendering of `/`, `/login`, `/signup`, `/profile`, `/restaurants`, `/orders`).
 - Live API smoke probe (`GET /api/health`, `GET /api/restaurants`, `GET /api/does-not-exist`): verified against Neon.
+
+## Phase 3 — Remote Streamable HTTP MCP Server & Phase 2 Hardening
+
+- **Date:** 2026-12-22
+- **Assistant:** Antigravity (AI coding assistant)
+- **Human review status:** Pending owner review before Phase 4.
+
+### Generated Components
+
+1. **Dependencies:** Installed `@modelcontextprotocol/sdk@1.32.3` in `@twiggy/api` and aligned `zod` to `^3.25.76` across `@twiggy/shared` and `@twiggy/api`.
+2. **Phase 2 hardening:**
+   - Tightened budget policy (`BUDGET_INCREASE_FORBIDDEN`) so request/tool arguments can only lower `profile.defaultBudgetPaise`, never raise it.
+   - Bound `budgetPaise` into `computePreviewFingerprint`.
+   - Added atomic `claimCartVersion` optimistic locking on all cart mutations and atomic cart-version claiming at the start of `placeOrder` so concurrent placements even with **different** confirmation IDs cannot duplicate orders.
+   - Added atomic `replaceCartItem` for multi-turn `add_to_cart` (`action: "replace"`).
+   - Added Stage 2 high-value (`> ₹2,000`) reconfirmation inside `previewOrder` (`reconfirmConfirmationId`) so external MCP clients need no undocumented REST endpoint.
+   - Increased Prisma interactive transaction timeout to `{ maxWait: 10000, timeout: 20000 }` after live smoke testing caught Neon WAN latency exceeding Prisma's default `5000 ms`.
+3. **MCP Server (`apps/api/src/mcp/server.ts`, `routes.ts`):** Stateless Streamable HTTP `/mcp` with `enableJsonResponse: true`, `Origin` DNS-rebinding protection, Bearer JWT auth with `WWW-Authenticate`, `405` on `GET`/`DELETE`, and exact 8 mandatory tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) with Zod schemas, annotations, `structuredContent`, and safe `isError` responses.
+4. **Tests & Smoke Script:** `apps/api/scripts/mcp-smoke.ts` (`npm run mcp:smoke`), `apps/api/tests/mcp.test.ts` (4 tests), `apps/api/tests/mcp-integration.test.ts` (2 real-DB tests gated on `TEST_DATABASE_URL`).
+5. **Docs:** Updated `README.md` and `ARCHITECTURE.md` with MCP transport, tool specs, Inspector guide, budget/high-value flows, trust boundaries, and free Neon branch test-DB instructions.
+
+### Verification Results
+
+- `npm run validate:dataset`: passed (0 errors; 3 informational warnings preserved verbatim).
+- `npm run db:validate`: passed.
+- `npm run typecheck`: passed across `@twiggy/shared`, `@twiggy/api`, and `@twiggy/web`.
+- `npm run lint`: passed (0 errors).
+- `npm test`: `6 passed | 3 skipped (9)` files — **`30 passed | 8 skipped (38)` tests** (real DB integration suites skipped pending `TEST_DATABASE_URL`).
+- `npm run build:api` & `npm run build:web`: both passed (after clearing stale OneDrive `.next` cache).
+- Live 12-step official MCP SDK smoke test (`npm run mcp:smoke`) against Neon: **PASSED** (`POST /api/eval/token` → connect → `initialize` → `tools/list` (8 tools) → `search_restaurants` → `get_menu` → `add_to_cart` → `view_cart` → `preview_order` → `place_order` → `track_order` → `cancel_order`).
