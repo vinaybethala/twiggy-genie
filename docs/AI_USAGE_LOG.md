@@ -67,3 +67,25 @@ This log records actual AI assistance used during development, what was generate
 - `npm test`: `6 passed | 3 skipped (9)` files — **`30 passed | 8 skipped (38)` tests** (real DB integration suites skipped pending `TEST_DATABASE_URL`).
 - `npm run build:api` & `npm run build:web`: both passed (after clearing stale OneDrive `.next` cache).
 - Live 12-step official MCP SDK smoke test (`npm run mcp:smoke`) against Neon: **PASSED** (`POST /api/eval/token` → connect → `initialize` → `tools/list` (8 tools) → `search_restaurants` → `get_menu` → `add_to_cart` → `view_cart` → `preview_order` → `place_order` → `track_order` → `cancel_order`).
+
+## Phase 4 — Genie AI Agent & Streaming Chat
+
+- **Date:** 2026-12-22
+- **Assistant:** Antigravity (AI coding assistant)
+- **Human review status:** Pending owner review before Phase 5+.
+
+### Generated Components
+
+1. **AI Provider (`apps/api/src/agent/provider.ts`):** Verified live that `gemini-2.5-flash` returned `404` for new keys and `gemini-3.5-flash-lite` returned `200` with native tool calling. Installed `ai@7.1.17` and `@ai-sdk/google@4.0.148`. Added optional Groq fallback stub (no paid fallback).
+2. **Prisma Migration (`20261222090000_phase4_agent_conversations`):** Added `ConfirmationState` enum and trusted server-side state columns on `conversations` (`active_diet`, `active_allergens`, `active_budget_paise`, `pending_confirmation_enc`, `pending_preview_json`, `pending_cart_version`, `pending_amount_paise`, `pending_fingerprint`, `pending_expires_at`, `pending_requires_high_value`, `last_order_id`, `summary`, `state_version`). Applied cleanly on Neon.
+3. **Agent Orchestration (`apps/api/src/agent/*`):** AES-256-GCM encryption (`crypto.ts`), concise versioned system prompt (`prompt.ts`), official MCP SDK client bridge (`mcp-client.ts`), deterministic constraint extractor / confirmation reply classifier / result compactor (`intent-guards.ts`), bounded streaming loop + deterministic confirmation state machine (`service.ts`), and SSE endpoints (`routes.ts`).
+4. **Frontend (`apps/web/src/app/genie/page.tsx`):** Streaming Genie chat UI with conversation sidebar, starter prompts, live tool activity badges, live cart panel, preview/confirm/cancel cards, separate high-value warning state, budget auth notice, and order timeline.
+5. **Tests & Smoke Script:** `agent-unit.test.ts` (7 tests), `agent-http.test.ts` (1 test), `agent-state-machine.test.ts` (2 tests), and live `scripts/agent-smoke.ts` (`npm run agent:smoke`).
+
+### Verification Results
+
+- Live `gemini-3.5-flash-lite` + real `/mcp` + Neon SSE smoke test (`npm run agent:smoke`): **PASSED** (1 real `search_restaurants` MCP call, 6,023 total tokens, 14.4 s total latency, grounded response with simulated-ETA note).
+- `npm run build:api` & `npm run build:web`: both passed (Next.js 15.5.31 static prerender including `/genie`).
+- `npm run typecheck`: passed across `@twiggy/shared`, `@twiggy/api`, and `@twiggy/web`.
+- `npm run lint`: passed (0 errors).
+- `npm test`: `9 passed | 3 skipped (12)` files — **`40 passed | 8 skipped (48)` tests** (real DB integration suites skipped pending `TEST_DATABASE_URL`).

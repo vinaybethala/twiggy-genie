@@ -107,6 +107,29 @@ sequenceDiagram
 - `SAFE_RESTAURANT_SELECT` omits `description` from all commerce & MCP tool responses.
 - Tool descriptions instruct AI clients to treat external text as untrusted data and obey user consent — while backend guardrails enforce safety deterministically regardless of model behavior.
 
+## Genie AI Agent & Confirmation State Machine (Phase 4)
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> CART_READY: add_to_cart
+    CART_READY --> AWAITING_CONFIRMATION: preview_order
+    AWAITING_CONFIRMATION --> CART_READY: cart modified or preview expired
+    AWAITING_CONFIRMATION --> CANCELLED: user cancels
+    AWAITING_CONFIRMATION --> PLACING_ORDER: user confirms (<= INR 2,000)
+    AWAITING_CONFIRMATION --> AWAITING_HIGH_VALUE_CONFIRMATION: first confirm (> INR 2,000)
+    AWAITING_HIGH_VALUE_CONFIRMATION --> CANCELLED: user cancels
+    AWAITING_HIGH_VALUE_CONFIRMATION --> PLACING_ORDER: second distinct confirm
+    PLACING_ORDER --> ORDER_PLACED: MCP place_order succeeds
+    PLACING_ORDER --> CART_READY: MCP place_order fails
+```
+
+- **Hard LLM gate:** `place_order` is never exposed as an LLM-callable tool, and `reconfirmConfirmationId` is stripped from the LLM's `preview_order` schema. Only the server-side `handleConfirmationAction` invokes Stage 2 `preview_order` and `place_order` over the real official MCP client.
+- **At-rest token protection:** Stage 1 confirmation tokens are encrypted with **AES-256-GCM** (`pending_confirmation_enc`) and never sent to the LLM or SSE stream.
+- **Optimistic locking:** `conversations.state_version` is claimed atomically via `updateMany` so concurrent clicks or chat turns cannot double-confirm or double-order.
+- **Turn-level safety persistence:** `active_diet`, `active_allergens`, and `active_budget_paise` persist strictly across follow-up turns (e.g. `"Make it two"` retains `"vegetarian, no peanuts, under ₹300"`). Requesting a budget higher than `profile.defaultBudgetPaise` emits `budget_authorization_required` without modifying the profile.
+- **Streaming protocol:** Server-Sent Events (`text/event-stream`) from `POST /api/agent/chat` and `POST /api/agent/conversations/:id/confirm` carrying typed `AgentSseEvent` frames (`conversation`, `text_delta`, `tool_started`, `tool_completed`, `cart_updated`, `order_preview`, `confirmation_required`, `high_value_confirmation_required`, `order_placed`, `budget_authorization_required`, `error`, `done`).
+
 ## Error Codes
 
 Structured codes shared via `@twiggy/shared`: `VALIDATION_ERROR`, `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`, `NOT_FOUND`, `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, `RESTAURANT_CLOSED`, `RESTAURANT_CONFLICT`, `BUDGET_EXCEEDED`, `BUDGET_INCREASE_FORBIDDEN`, `EMPTY_CART`, `INVALID_QUANTITY`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_CONSUMED`, `CONFIRMATION_MISMATCH`, `HIGH_VALUE_CONFIRMATION_REQUIRED`, `ORDER_NOT_CANCELLABLE`, `CONCURRENT_MODIFICATION`, `INTERNAL_ERROR`.
