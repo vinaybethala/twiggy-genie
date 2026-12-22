@@ -232,8 +232,9 @@ Database integration tests in `apps/api/tests/auth-integration.test.ts` run **on
 
 ## Known Limitations (Phase 1)
 
-- No Neon PostgreSQL credentials are configured in the workspace yet, so migrations, seeding, and DB integration tests are pending environment setup.
+- Primary Neon PostgreSQL is migrated (`20261222080633_init`) and seeded (`120` restaurants, `3,000` dishes), but a separate `TEST_DATABASE_URL` has not been configured yet so DB integration tests remain skipped to protect the main database.
 - Only auth, profile, and dataset foundation are implemented.
+- Re-seeding updates all 3,000 dishes sequentially in batches of 100 (~5 min over remote WAN latency to `ap-southeast-1`); can be optimized with diff-checking or bulk SQL later.
 - Frontend stores the JWT in `localStorage` for Phase 1 simplicity; review `ARCHITECTURE.md` for planned hardening trade-offs.
 
 ## Planned Future Phases

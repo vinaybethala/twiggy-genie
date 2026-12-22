@@ -31,8 +31,13 @@ Verification commands executed in Phase 1:
 - `npm run lint`: passed (0 errors).
 - `npm test`: `14 passed | 3 skipped (17)` — 3 real PostgreSQL integration tests in `auth-integration.test.ts` are skipped/blocked until `TEST_DATABASE_URL` is configured.
 - `npm run build:api` and `npm run build:web`: both passed (Next.js 15.5.31 static prerendering of `/`, `/login`, `/signup`, `/profile`).
+- Live Neon PostgreSQL (`2026-12-22`):
+  - Initial migration `20261222080633_init` created and applied cleanly via `prisma migrate dev --name init`.
+  - First `npm run db:seed`: `120 inserted, 0 updated` restaurants; `3000 inserted, 0 updated` dishes (verified counts: 120 / 3,000).
+  - Second `npm run db:seed` (idempotency check): `0 inserted, 120 updated` restaurants; `0 inserted, 3000 updated` dishes (verified counts: 120 / 3,000).
+  - Live `GET /api/health` probe against Neon returned `200 OK` with `{"status":"ok","database":"connected"}`.
 
 Not yet completed:
 
-- Live Neon PostgreSQL migrations (`npm run db:migrate`), dataset seeding (`npm run db:seed`), and DB integration tests (`TEST_DATABASE_URL`).
+- Separate isolated `TEST_DATABASE_URL` database and DB integration test run (`apps/api/tests/auth-integration.test.ts` remains skipped so tests never write to the main database).
 - Human code review by the project owner.
