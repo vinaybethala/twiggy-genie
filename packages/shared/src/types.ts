@@ -1,4 +1,12 @@
-import type { Allergen, Diet, ErrorCode, OrderStatus, SupportedCity, VegType } from './constants.js';
+import type {
+  Allergen,
+  ConfirmationState,
+  Diet,
+  ErrorCode,
+  OrderStatus,
+  SupportedCity,
+  VegType,
+} from './constants.js';
 
 export interface ProfileDto {
   id: string;
@@ -243,3 +251,99 @@ export interface ListOrdersResponseDto {
   limit: number;
   offset: number;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4 — Genie Agent & Streaming Chat DTOs
+// ---------------------------------------------------------------------------
+
+export interface ToolTraceDto {
+  toolName: string;
+  label: string;
+  success: boolean;
+  durationMs: number;
+  errorCode?: string;
+}
+
+export interface AgentMessageDto {
+  id: string;
+  role: 'user' | 'assistant' | 'tool' | 'system';
+  content: string;
+  toolTrace?: ToolTraceDto[];
+  createdAt: string;
+}
+
+export interface PendingPreviewSummaryDto {
+  cartVersion: number;
+  restaurant: {
+    id: string;
+    name: string;
+    city: SupportedCity;
+    cuisine: string;
+  };
+  items: CartItemDto[];
+  subtotalPaise: number;
+  subtotalRupees: number;
+  deliveryFeePaise: number;
+  deliveryFeeRupees: number;
+  totalPaise: number;
+  totalRupees: number;
+  etaMinutes: number;
+  expiresAt: string;
+  requiresHighValueReconfirm: boolean;
+  dietSnapshot: Diet;
+  allergensSnapshot: Allergen[];
+  // Raw confirmation token is NEVER exposed in client DTOs or SSE events.
+}
+
+export interface ConversationSummaryDto {
+  id: string;
+  title: string | null;
+  confirmationState: ConfirmationState;
+  activeDiet: Diet | null;
+  activeAllergens: Allergen[];
+  activeBudgetPaise: number | null;
+  activeBudgetRupees: number | null;
+  lastOrderId: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface ConversationDetailDto extends ConversationSummaryDto {
+  pendingPreview: PendingPreviewSummaryDto | null;
+  messages: AgentMessageDto[];
+}
+
+export type AgentSseEvent =
+  | { type: 'conversation'; conversationId: string; confirmationState: ConfirmationState }
+  | { type: 'text_delta'; delta: string }
+  | { type: 'tool_started'; toolName: string; label: string }
+  | {
+      type: 'tool_completed';
+      toolName: string;
+      label: string;
+      success: boolean;
+      durationMs: number;
+      errorCode?: string;
+      summary?: Record<string, unknown>;
+    }
+  | { type: 'cart_updated'; cart: CartDto }
+  | { type: 'order_preview'; preview: PendingPreviewSummaryDto }
+  | { type: 'confirmation_required'; preview: PendingPreviewSummaryDto }
+  | { type: 'high_value_confirmation_required'; preview: PendingPreviewSummaryDto }
+  | { type: 'order_placed'; order: OrderDto }
+  | { type: 'budget_authorization_required'; requestedBudgetRupees: number; currentBudgetRupees: number }
+  | { type: 'error'; code: string; message: string; recoverable: boolean }
+  | {
+      type: 'done';
+      confirmationState: ConfirmationState;
+      usage?: {
+        provider: string;
+        model: string;
+        promptTokens: number;
+        completionTokens: number;
+        totalTokens: number;
+        latencyMs: number;
+        estimatedCostUsd: number | null;
+        billingNote: string;
+      };
+    };

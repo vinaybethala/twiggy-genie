@@ -301,6 +301,37 @@ export const listOrdersQuerySchema = z
   })
   .strict();
 
+// ---------------------------------------------------------------------------
+// Phase 4 — Agent Chat & Confirmation Schemas
+// ---------------------------------------------------------------------------
+
+export const conversationIdParamSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Invalid conversation ID format');
+
+export const agentChatRequestSchema = z
+  .object({
+    conversationId: conversationIdParamSchema.optional(),
+    message: z
+      .string()
+      .trim()
+      .min(1, 'Message cannot be empty')
+      .max(2000, 'Message cannot exceed 2000 characters'),
+  })
+  .strict();
+
+export const agentConfirmationActionSchema = z
+  .object({
+    action: z.enum(['confirm', 'cancel']),
+  })
+  .strict();
+
+export type AgentChatRequestInput = z.infer<typeof agentChatRequestSchema>;
+export type AgentConfirmationActionInput = z.infer<typeof agentConfirmationActionSchema>;
+
 export type SignupInput = z.infer<typeof signupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;

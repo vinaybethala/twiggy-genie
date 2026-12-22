@@ -40,6 +40,16 @@ enum MessageRole {
   system
 }
 
+enum ConfirmationState {
+  IDLE
+  CART_READY
+  AWAITING_CONFIRMATION
+  AWAITING_HIGH_VALUE_CONFIRMATION
+  PLACING_ORDER
+  ORDER_PLACED
+  CANCELLED
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -253,11 +263,28 @@ model OrderItem {
 }
 
 model Conversation {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  title     String?
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id                       String            @id @default(cuid())
+  userId                   String            @map("user_id")
+  title                    String?
+  confirmationState        ConfirmationState @default(IDLE) @map("confirmation_state")
+  // Persisted stricter turn-level constraints (never weaker than user Profile).
+  activeDiet               Diet?             @map("active_diet")
+  activeAllergens          String[]          @default([]) @map("active_allergens")
+  activeBudgetPaise        Int?              @map("active_budget_paise")
+  // AES-256-GCM encrypted opaque confirmation token (never sent to LLM or client).
+  pendingConfirmationEnc   String?           @map("pending_confirmation_enc")
+  pendingPreviewJson       Json?             @map("pending_preview_json")
+  pendingCartVersion       Int?              @map("pending_cart_version")
+  pendingAmountPaise       Int?              @map("pending_amount_paise")
+  pendingFingerprint       String?           @map("pending_fingerprint")
+  pendingExpiresAt         DateTime?         @map("pending_expires_at")
+  pendingRequiresHighValue Boolean           @default(false) @map("pending_requires_high_value")
+  lastOrderId              String?           @map("last_order_id")
+  summary                  String?
+  // Optimistic lock preventing concurrent chat requests from double-consuming approval.
+  stateVersion             Int               @default(1) @map("state_version")
+  createdAt                DateTime          @default(now()) @map("created_at")
+  updatedAt                DateTime          @updatedAt @map("updated_at")
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages Message[]

@@ -109,6 +109,20 @@ export const MAX_BUDGET_RUPEES = 100_000;
 export const MIN_BUDGET_RUPEES = 50;
 
 export const MAX_ITEM_QUANTITY = 50;
+
+export const CONFIRMATION_STATES = [
+  'IDLE',
+  'CART_READY',
+  'AWAITING_CONFIRMATION',
+  'AWAITING_HIGH_VALUE_CONFIRMATION',
+  'PLACING_ORDER',
+  'ORDER_PLACED',
+  'CANCELLED',
+] as const;
+export type ConfirmationState = (typeof CONFIRMATION_STATES)[number];
+
+export const MAX_CHAT_MESSAGE_LENGTH = 2000;
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_DELIVERY_FEE_PAISE = 0; // Transparent ₹0 simulated delivery fee (no hidden fees)
 export const DEFAULT_CONFIRMATION_TTL_SECONDS = 300; // 5 minutes
 export const DEFAULT_DELIVERY_SPEED_KMH = 25;
@@ -168,6 +182,13 @@ export const ERROR_CODES = {
   HIGH_VALUE_CONFIRMATION_REQUIRED: 'HIGH_VALUE_CONFIRMATION_REQUIRED',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
   CONCURRENT_MODIFICATION: 'CONCURRENT_MODIFICATION',
+
+  // Phase 4 — Agent & Confirmation state machine error codes
+  CONFIRMATION_STATE_INVALID: 'CONFIRMATION_STATE_INVALID',
+  LLM_UNAVAILABLE: 'LLM_UNAVAILABLE',
+  LLM_RATE_LIMITED: 'LLM_RATE_LIMITED',
+  AGENT_LOOP_LIMIT: 'AGENT_LOOP_LIMIT',
+  CONCURRENT_CHAT_TURN: 'CONCURRENT_CHAT_TURN',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
