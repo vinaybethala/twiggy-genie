@@ -39,7 +39,7 @@ export function Navbar() {
           </span>
           <span className="text-base font-semibold tracking-tight">Twiggy Genie</span>
           <span className="hidden rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600 sm:inline-block">
-            Phase 1
+            Phase 2
           </span>
         </Link>
 
@@ -49,6 +49,12 @@ export function Navbar() {
           </Link>
           {!loading && user ? (
             <>
+              <Link href="/restaurants" className={navLinkClass('/restaurants')}>
+                Restaurants
+              </Link>
+              <Link href="/orders" className={navLinkClass('/orders')}>
+                Cart &amp; Orders
+              </Link>
               <Link href="/profile" className={navLinkClass('/profile')}>
                 Profile
               </Link>
@@ -101,6 +107,20 @@ export function Navbar() {
             </Link>
             {!loading && user ? (
               <>
+                <Link
+                  href="/restaurants"
+                  onClick={() => setMenuOpen(false)}
+                  className={navLinkClass('/restaurants')}
+                >
+                  Restaurants
+                </Link>
+                <Link
+                  href="/orders"
+                  onClick={() => setMenuOpen(false)}
+                  className={navLinkClass('/orders')}
+                >
+                  Cart &amp; Orders
+                </Link>
                 <Link
                   href="/profile"
                   onClick={() => setMenuOpen(false)}

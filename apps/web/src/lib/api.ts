@@ -1,9 +1,17 @@
 import type {
+  AddCartItemInput,
   ApiErrorResponseDto,
   AuthResponseDto,
   AuthUserDto,
+  CartDto,
+  HighValueConfirmationDto,
+  ListOrdersResponseDto,
   LoginInput,
+  MenuResponseDto,
+  OrderDto,
+  OrderPreviewDto,
   ProfileDto,
+  SearchRestaurantsResponseDto,
   SignupInput,
   UpdateProfileInput,
 } from '@twiggy/shared';
@@ -50,6 +58,17 @@ export function clearStoredToken(): void {
   } catch {
     // Ignore storage errors.
   }
+}
+
+function buildQuery(params: Record<string, string | number | boolean | undefined>): string {
+  const sp = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') {
+      sp.set(key, String(value));
+    }
+  }
+  const str = sp.toString();
+  return str ? `?${str}` : '';
 }
 
 async function request<T>(
@@ -135,6 +154,114 @@ export const apiClient = {
       method: 'PATCH',
       auth: true,
       body: JSON.stringify(input),
+    });
+  },
+
+  // Phase 2 — Commerce
+  searchRestaurants(params: {
+    q?: string;
+    cuisine?: string;
+    maxPriceRupees?: number;
+    maxEtaMinutes?: number;
+    minRating?: number;
+    maxSpiceLevel?: number;
+    jainOnly?: boolean;
+    openOnly?: boolean;
+    limit?: number;
+    offset?: number;
+  }): Promise<SearchRestaurantsResponseDto> {
+    return request<SearchRestaurantsResponseDto>(`/api/restaurants${buildQuery(params)}`, {
+      method: 'GET',
+      auth: true,
+    });
+  },
+  getMenu(restaurantId: string, params: { q?: string; maxPriceRupees?: number } = {}): Promise<MenuResponseDto> {
+    return request<MenuResponseDto>(
+      `/api/restaurants/${encodeURIComponent(restaurantId)}/menu${buildQuery(params)}`,
+      { method: 'GET', auth: true },
+    );
+  },
+  getCart(budgetRupees?: number): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>(`/api/cart${buildQuery({ budgetRupees })}`, {
+      method: 'GET',
+      auth: true,
+    });
+  },
+  addToCart(input: AddCartItemInput): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>('/api/cart/items', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify(input),
+    });
+  },
+  updateCartItem(
+    dishId: string,
+    quantity: number,
+    budgetRupees?: number,
+  ): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+      method: 'PATCH',
+      auth: true,
+      body: JSON.stringify({
+        quantity,
+        ...(budgetRupees !== undefined ? { budgetRupees } : {}),
+      }),
+    });
+  },
+  removeCartItem(dishId: string): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  },
+  clearCart(): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>('/api/cart', {
+      method: 'DELETE',
+      auth: true,
+    });
+  },
+  previewOrder(budgetRupees?: number): Promise<{ preview: OrderPreviewDto }> {
+    return request<{ preview: OrderPreviewDto }>('/api/orders/preview', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify(budgetRupees !== undefined ? { budgetRupees } : {}),
+    });
+  },
+  confirmHighValueOrder(
+    confirmationId: string,
+  ): Promise<{ confirmation: HighValueConfirmationDto }> {
+    return request<{ confirmation: HighValueConfirmationDto }>('/api/orders/confirm-high-value', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ confirmationId }),
+    });
+  },
+  placeOrder(confirmationId: string, budgetRupees?: number): Promise<{ order: OrderDto }> {
+    return request<{ order: OrderDto }>('/api/orders/place', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({
+        confirmationId,
+        ...(budgetRupees !== undefined ? { budgetRupees } : {}),
+      }),
+    });
+  },
+  listOrders(limit = 20, offset = 0): Promise<ListOrdersResponseDto> {
+    return request<ListOrdersResponseDto>(`/api/orders${buildQuery({ limit, offset })}`, {
+      method: 'GET',
+      auth: true,
+    });
+  },
+  trackOrder(orderId: string): Promise<{ order: OrderDto }> {
+    return request<{ order: OrderDto }>(`/api/orders/${encodeURIComponent(orderId)}`, {
+      method: 'GET',
+      auth: true,
+    });
+  },
+  cancelOrder(orderId: string): Promise<{ order: OrderDto }> {
+    return request<{ order: OrderDto }>(`/api/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+      auth: true,
     });
   },
 };
