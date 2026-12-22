@@ -2,8 +2,8 @@
 
 AI-first food ordering platform built with a TypeScript npm-workspaces monorepo, Express + Prisma + PostgreSQL (Neon), Next.js + Tailwind CSS, a remote **Model Context Protocol (MCP)** server over Streamable HTTP, and the **Genie AI Agent** powered by free-tier Google Gemini (`gemini-3.5-flash-lite`) via Vercel AI SDK v7.
 
-> **Current status: Phase 5 (Premium Product UI, Live Tracking, Tool Trace & AI Performance Optimization).**
-> Full 40-intent automated evaluation runner, voice features, and public deployment are intentionally **not yet implemented**.
+> **Current status: Phase 6 (Official Evaluations, Security Hardening & Submission Readiness).**
+> Deployment is prepared in [`DEPLOYMENT.md`](DEPLOYMENT.md) and **not yet deployed** pending owner approval.
 
 ## Competition Context
 
@@ -93,10 +93,38 @@ Identical prompt on `gemini-3.5-flash-lite` via `npm run agent:smoke`:
 - **Latency:** `14.4 s` → **`5.76 s`** (**−60.0%**, 2.5× faster)
 - **How:** 5-min static MCP tool-schema metadata cache (never caches user auth/data), compact tool descriptions, tighter `compactToolResultForModel` (4 restaurants × 2 dishes), concise system prompt v1.1.0, and bounded 8-message history.
 
+## Evaluation Results (Phase 6 — Verified Live)
+
+See full report in [`evals/results/EVALUATION_REPORT.md`](evals/results/EVALUATION_REPORT.md).
+
+- **Official intents (`#1..#25` of 40, covering all 13 unique intent texts):** **`24 / 25` raw passed (`96.0%`)**, `0` constraint violations, `0` unauthorized orders, `0` blocked (`1` regex false negative on `#24` fixed with regression test; raw artifact preserved).
+- **Supplementary direct-MCP suite (`npm run eval:mcp`):** **`17 / 17 PASSED`**.
+- **Latency (`#1..#25`):** avg `13.7 s` · p50 `8.0 s` · p95 `36.1 s` · avg `1.68` tool calls/task.
+- **Tokens (`#1..#25`):** `106,355` prompt + `4,664` completion = `111,019` total (free-tier Gemini; billed cost unavailable).
+- **Perf optimization (Phase 4 → Phase 5 `agent:smoke`):** `6,023 → 3,143` tokens (**−47.8%**), `14.4 s → 5.76 s` (**−60.0%**).
+
+## Competition Requirements Checklist
+
+- [x] Twiggy Commerce API (search, menu, ETA, cart, preview, high-value confirmation, atomic order, tracking, cancellation)
+- [x] Exact `POST /api/eval/token` isolated user contract
+- [x] Remote Streamable HTTP `/mcp` with per-user Bearer JWT auth
+- [x] Exact 8 mandatory MCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`)
+- [x] Deterministic diet, allergen, closed-restaurant, budget, and confirmation guardrails
+- [x] Genie AI streaming web app (`/genie`) with free-tier Gemini (`gemini-3.5-flash-lite`)
+- [x] Tool trace accordion (G1), preference memory (G2), live SSE order tracking (G3)
+- [x] Reproducible eval runner (`eval:mcp`, `eval:smoke`, `eval:official`) with 25+ live cases verified
+- [ ] Optional isolated `TEST_DATABASE_URL` branch for 8 destructive Vitest DB integration tests
+- [ ] Interactive browser screenshots (blocked: Chrome remote debugging disabled locally)
+- [ ] Public free-tier deployment (guide ready in [`DEPLOYMENT.md`](DEPLOYMENT.md))
+
+## AI Usage Disclosure
+
+Built collaboratively with AI assistance (Antigravity); see [`docs/AI_USAGE_LOG.md`](docs/AI_USAGE_LOG.md) for phase-by-phase records of generated components and verified results.
+
 ## Known Limitations
 
-- `TEST_DATABASE_URL` is not configured yet, so 8 real-DB integration tests remain skipped.
+- `TEST_DATABASE_URL` is not configured yet, so 8 real-DB Vitest integration tests remain skipped.
+- Intents `#26..#40` were not executed in the Phase 6 batch to stay conservative on free-tier Gemini quota (resumable via `npm run eval:official`).
 - Interactive Chrome DevTools screenshot verification was blocked because remote debugging (`chrome://inspect/#remote-debugging`) is not enabled on the host machine.
-- Full 40-intent automated evaluation runner is scheduled for Phase 6.
-- `npm audit --omit=dev`: 0 critical advisories; transitive high/moderate advisories remain in `prisma` CLI deps, `next@15` bundled `postcss`, and `zod@3.25` (breaking major upgrades avoided intentionally).
+- `npm audit --omit=dev`: 0 critical advisories; 6 high / 1 moderate transitive advisories remain (`prisma` CLI deps, `next@15` bundled `postcss`, `zod@3.25`).
 - All orders, payments, and delivery ETAs are simulated.

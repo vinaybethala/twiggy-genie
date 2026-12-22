@@ -123,3 +123,24 @@ This log records actual AI assistance used during development, what was generate
 - Live SSE order stream check (`GET /api/orders/:id/stream`): **PASSED** (`200 text/event-stream`, emitted `order_update`, cancelled cleanly).
 - HTTP SSR check across `/`, `/login`, `/signup`, `/genie`, `/restaurants`, `/orders`, `/profile`: all **HTTP 200**.
 - **Blocked:** Interactive Chrome DevTools visual screenshot verification (Chrome remote debugging `DevToolsActivePort` not enabled on host).
+
+## Phase 6 — Official Evaluations, Safety Hardening & Submission Readiness
+
+- **Date:** 2026-12-22
+- **Assistant:** Antigravity (AI coding assistant)
+- **Human review status:** Pending owner review, secret rotation, and optional deployment approval.
+
+### Generated / Updated Components
+
+1. **Critical safety fix:** Added optional `conversationId` on `POST /api/cart/items` (`addCartItemSchema`, `cart.service.ts`, `/genie` `handleQuickAdd`) so quick-adding from a recommendation card enforces stricter turn-level `activeDiet`, `activeAllergens`, and `activeBudgetPaise` saved on that conversation.
+2. **Evaluation Suite (`evals/`):** `assertions/index.ts` (deterministic assertions against real backend state), `runner/run-evals.ts` (checkpointed 40-intent runner with JSON/CSV/Markdown output), `runner/mcp-eval.ts` (17-check direct-MCP suite), `results/EVALUATION_REPORT.md`, and `evals/README.md`.
+3. **Deployment Guide:** `DEPLOYMENT.md` for ₹0 free-tier hosting (Vercel Hobby + Render Free + Neon Free + Gemini Free).
+4. **Tests:** Added `evals/assertions/assertions.test.ts` (including regression test for `#24` polite refusal wording).
+
+### Verification Summary
+
+- Git history secret scan: **0 secrets found** (only `.env.example` placeholder matched `GEMINI_API_KEY=`).
+- `npm run eval:mcp`: **`17 / 17 PASSED`**.
+- Live official intents `#1..#25` (`official-smoke-v1` + `official-batch2-v1`): **`24 / 25` raw passed (`96.0%`)**, `0` constraint violations, `0` unauthorized orders, `0` blocked (`#24` assertion regex false negative fixed with regression test; raw artifact preserved).
+- `npm run build:web` & `npm run build:api`: **PASSED**.
+- **Blocked:** `TEST_DATABASE_URL` (8 destructive Vitest DB integration tests skipped safely) and Chrome remote debugging screenshots.
