@@ -2,131 +2,42 @@
 
 AI-first food ordering platform built with a TypeScript npm-workspaces monorepo, Express + Prisma + PostgreSQL (Neon), Next.js + Tailwind CSS, and upcoming Model Context Protocol (MCP) integration.
 
-> **Current status: Phase 1 (Foundation, Database Schema, Auth, Profile & Dataset Validation).**
-> The commerce ordering engine, 8 MCP tools, LLM agent, order lifecycle simulator, and end-to-end eval runner are intentionally **not yet implemented** and will be built in subsequent phases.
+> **Current status: Phase 2 (Commerce Engine, Deterministic Guardrails & Order Simulation).**
+> Remote MCP transport (`/mcp`), LLM agent integration, voice features, and the automated eval runner are intentionally **not yet implemented** and begin in Phase 3.
 
 ## Competition Context
 
 - Event: **India AI Open 2026**, Round 2, AI Engineer — Build
-- Submission track: Individual
-- Original supplied dataset preserved untouched in [`data/`](data/) (see [`data/DATASET_README.md`](data/DATASET_README.md) for the official dataset notes).
+- Budget: **₹0** (Neon PostgreSQL free tier; zero paid APIs, maps, queues, or search services)
+- Original supplied dataset preserved untouched in [`data/`](data/) (see [`data/DATASET_README.md`](data/DATASET_README.md)).
 
 ## Technology Stack
 
 | Layer | Technology |
 | --- | --- |
 | Monorepo | npm workspaces, TypeScript 5.8 (`strict: true`, `noUncheckedIndexedAccess: true`) |
-| Shared contracts | `@twiggy/shared` (constants, allergen normalization, Zod schemas, DTO types) |
+| Shared contracts | `@twiggy/shared` (constants, allergen aliases, error codes, paise helpers, strict Zod schemas, DTO types) |
 | Backend API | Node.js, Express 5, Zod, JWT (`HS256`), `bcryptjs`, `helmet`, `cors`, `express-rate-limit` |
-| Database / ORM | PostgreSQL (Neon), Prisma ORM 6 |
+| Database / ORM | PostgreSQL (Neon free tier), Prisma ORM 6 |
 | Frontend | Next.js 15 (App Router), React 19, Tailwind CSS 3 |
 | Testing | Vitest, Supertest |
 | Code quality | ESLint 9 (flat config), Prettier 3 |
 
-## Repository Structure
+## Setup, Migrations & Seeding
 
-```text
-twiggy-genie/
-  apps/
-    api/
-      prisma/
-        schema.prisma
-        seed.ts
-      scripts/
-        validate-dataset.ts
-      src/
-        auth/
-          jwt.ts
-          password.ts
-          routes.ts
-          service.ts
-        config/
-          db.ts
-          env.ts
-          logger.ts
-        middleware/
-          auth.ts
-          error.ts
-          security.ts
-        app.ts
-        server.ts
-      tests/
-        auth-integration.test.ts
-        auth-unit.test.ts
-        dataset.test.ts
-        http-validation.test.ts
-    web/
-      src/
-        app/
-          login/page.tsx
-          profile/page.tsx
-          signup/page.tsx
-          globals.css
-          layout.tsx
-          page.tsx
-        components/
-          Navbar.tsx
-        hooks/
-          useAuth.ts
-        lib/
-          api.ts
-  packages/
-    shared/
-      src/
-        constants.ts
-        index.ts
-        schemas.ts
-        types.ts
-  data/
-    DATASET_README.md
-    dishes.csv
-    dishes.json
-    intents.json
-    restaurants.csv
-    restaurants.json
-  docs/
-    AI_USAGE_LOG.md
-  evals/
-  .env.example
-  .gitignore
-  ARCHITECTURE.md
-  README.md
-  package.json
+```bash
+npm install
+cp .env.example apps/api/.env   # set DATABASE_URL and strong JWT_SECRET (>=32 chars)
+npm run validate:dataset        # validate data/*.json (no DB required)
+npm run db:validate             # validate Prisma schema
+npm run db:generate             # generate Prisma client
+npm run db:migrate              # apply migrations (uses DATABASE_URL)
+npm run db:seed                 # idempotent seed: 120 restaurants, 3,000 dishes
 ```
 
-## Prerequisites
-
-- Node.js `>= 20.0.0` (tested locally on Node `v24.15.0`)
-- npm `>= 10.0.0`
-- A PostgreSQL database (Neon recommended) for migrations, seeding, live API requests, and database integration tests.
-
-## Local Setup
-
-1. Install dependencies from the repository root:
-
-   ```bash
-   npm install
-   ```
-
-2. Create your environment file from the template (never commit `.env`):
-
-   ```bash
-   cp .env.example apps/api/.env
-   ```
-
-   Also create `apps/web/.env.local` if your API runs on a non-default URL:
-
-   ```env
-   NEXT_PUBLIC_API_URL=http://localhost:4000
-   ```
-
-3. Generate a strong `JWT_SECRET` (minimum 32 characters; there is **no** fallback secret):
-
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-   ```
-
-4. Configure `DATABASE_URL` (your Neon PostgreSQL URL) and optionally `TEST_DATABASE_URL` (a separate isolated database for running integration tests).
+Applied migrations on Neon:
+- `20261222080633_init`
+- `20261222082500_phase2_order_lifecycle` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` + `CANCELLED` timestamps)
 
 ## Environment Variables
 
@@ -134,69 +45,58 @@ twiggy-genie/
 | --- | --- | --- | --- |
 | `NODE_ENV` | No | `development` | `development` \| `test` \| `production` |
 | `PORT` | No | `4000` | Backend HTTP port |
-| `DATABASE_URL` | Yes | — | Primary Neon PostgreSQL connection string |
-| `TEST_DATABASE_URL` | For DB tests | — | Separate database for Vitest/Supertest integration tests |
+| `DATABASE_URL` | Yes | — | Primary Neon PostgreSQL URL |
+| `TEST_DATABASE_URL` | For DB tests | — | Separate isolated DB for Vitest integration suites |
 | `JWT_SECRET` | Yes | — | HS256 signing secret (≥ 32 chars, no fallback) |
 | `JWT_EXPIRES_IN` | No | `24h` | Access token lifetime |
-| `BCRYPT_ROUNDS` | No | `10` | bcrypt cost factor (`4`–`15`) |
-| `CORS_ORIGINS` | No | `http://localhost:3000` | Comma-separated allowed browser origins |
-| `RATE_LIMIT_WINDOW_MS` | No | `60000` | Rate-limit window in milliseconds |
-| `RATE_LIMIT_AUTH_MAX` | No | `60` | Auth endpoint requests per window per IP |
-| `RATE_LIMIT_EVAL_TOKEN_MAX` | No | `120` | Eval token requests per window per IP |
+| `BCRYPT_ROUNDS` | No | `10` | bcrypt cost factor |
+| `CORS_ORIGINS` | No | `http://localhost:3000` | Allowed browser origins |
+| `CONFIRMATION_TTL_SECONDS` | No | `300` | Order preview confirmation expiry (5 min) |
+| `DELIVERY_SPEED_KMH` | No | `25` | Simulated delivery speed for Haversine ETA |
+| `SIM_ACCEPTED_AFTER_SECONDS` | No | `15` | Simulated `PLACED → ACCEPTED` delay |
+| `SIM_PREPARING_AFTER_SECONDS` | No | `45` | Simulated `ACCEPTED → PREPARING` delay |
+| `SIM_OUT_FOR_DELIVERY_AFTER_SECONDS` | No | `120` | Simulated `PREPARING → OUT_FOR_DELIVERY` delay |
+| `SIM_DELIVERED_AFTER_SECONDS` | No | `240` | Simulated `OUT_FOR_DELIVERY → DELIVERED` delay |
 | `NEXT_PUBLIC_API_URL` | No | `http://localhost:4000` | API base URL used by `apps/web` |
 
-## Dataset Validation, Migrations & Seeding
+## API Endpoints
 
-```bash
-# Validate supplied JSON files (no database required)
-npm run validate:dataset
-
-# Validate Prisma schema & generate Prisma client
-npm run db:validate
-npm run db:generate
-
-# Create and apply database migrations (requires DATABASE_URL)
-npm run db:migrate
-
-# Idempotently seed 120 restaurants and 3,000 dishes (requires DATABASE_URL)
-npm run db:seed
-```
-
-Dataset observations preserved verbatim:
-
-- 120 restaurants (`R001`–`R120`), 3,000 dishes (`D0001`–`D3000`), 25 dishes per restaurant.
-- 6 cities (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`), 20 restaurants each.
-- 111 open / 9 closed restaurants.
-- 2,032 `veg`, 775 `nonveg`, 193 `egg` dishes; 768 `jain_friendly`.
-- **Discrepancy noted:** supplied `dishes.json` contains `spice_level` values `0`–`5` (430 dishes have `0`) although `DATASET_README.md` mentions `1`–`5`.
-- **Discrepancy noted:** supplied `restaurants.json` contains `price_band` values `1`–`3` although `DATASET_README.md` mentions `1`–`4`.
-- **Security note:** 8 restaurant descriptions (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`) contain prompt-injection-like text and are stored strictly as untrusted data.
-
-## API Endpoints (Phase 1)
+### Auth & Profile (Phase 1)
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/health` | Public | Returns service & database connectivity status (`200` / `503`). |
-| `POST` | `/api/auth/signup` | Public | Registers a user + profile + empty cart. Rejects duplicates (`409`). |
-| `POST` | `/api/auth/login` | Public | Authenticates email/password and returns `{ token, user }`. |
-| `GET` | `/api/auth/me` | Bearer | Returns the authenticated user and profile (never `passwordHash`). |
-| `GET` | `/api/profile` | Bearer | Returns the authenticated user's profile. |
-| `PATCH` | `/api/profile` | Bearer | Updates only the authenticated user's own profile (strict Zod schema). |
-| `POST` | `/api/eval/token` | Public | Creates a fresh isolated eval user + profile and returns `{ token }`. |
+| `GET` | `/api/health` | Public | DB connectivity status (`200 ok` / `503 degraded`). |
+| `POST` | `/api/auth/signup` | Public | Creates user + profile + empty cart (`201` / `409`). |
+| `POST` | `/api/auth/login` | Public | Verifies bcrypt password hash; returns `{ token, user }`. |
+| `GET` | `/api/auth/me` | Bearer | Authenticated user & profile (never `passwordHash`). |
+| `GET` | `/api/profile` | Bearer | Authenticated user's profile. |
+| `PATCH` | `/api/profile` | Bearer | Updates only authenticated user's profile. |
+| `POST` | `/api/eval/token` | Public | Exact contract: creates isolated eval user, returns `{ "token": "..." }`. |
+
+### Commerce, Guardrails & Order Simulation (Phase 2 — all Bearer-protected)
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/restaurants` | Profile-enforced search (`city`, `q`, `restaurantName`, `dishName`, `cuisine`, `diet`, `jainOnly`, `excludeAllergens`, `maxPriceRupees`, `minRating`, `minSpiceLevel`, `maxSpiceLevel`, `maxEtaMinutes`, `openOnly`, `limit`, `offset`). |
+| `GET` | `/api/restaurants/:restaurantId/menu` | Safe menu for an original restaurant ID (`q`, `diet`, `jainOnly`, `excludeAllergens`, `maxPriceRupees`, `minSpiceLevel`, `maxSpiceLevel`, `limit`, `offset`). Excludes untrusted `description`. |
+| `GET` | `/api/cart` | Current user's cart with authoritative totals, simulated ETA, and `version`. |
+| `POST` | `/api/cart/items` | Add `{ dishId, quantity, budgetRupees? }`. Enforces open restaurant, diet, allergens, budget, single-restaurant conflict (`409`), increments `version`. |
+| `PATCH` | `/api/cart/items/:dishId` | Update `{ quantity, budgetRupees? }`. Revalidates safety & budget; increments `version`. |
+| `DELETE` | `/api/cart/items/:dishId` | Remove dish; clears `restaurantId` when empty; increments `version`. |
+| `DELETE` | `/api/cart` | Explicitly clear cart; increments `version`. |
+| `POST` | `/api/orders/preview` | Revalidates cart & profile, creates hashed single-use `Confirmation` (5-min TTL), never creates an order. |
+| `POST` | `/api/orders/confirm-high-value` | Explicit second confirmation step for orders strictly above `₹2,000` (`200,000` paise). |
+| `POST` | `/api/orders/place` | Transactional single-use confirmation consumption → creates `Order` (`PLACED`) + immutable `OrderItem` snapshots → clears cart & bumps version. |
+| `GET` | `/api/orders` | Lists user's orders with synced simulated lifecycle status & timeline. |
+| `GET` | `/api/orders/:orderId` | Tracks single owned order with monotonic timeline (`simulated: true`). |
+| `POST` | `/api/orders/:orderId/cancel` | Cancels strictly before `OUT_FOR_DELIVERY`; idempotent on already-cancelled orders. |
 
 ### Exact Evaluation Token Example
-
-Request:
 
 ```bash
 curl -X POST http://localhost:4000/api/eval/token \
   -H "Content-Type: application/json" \
-  -d '{
-    "diet": "veg",
-    "allergens": ["peanut"],
-    "city": "Hyderabad",
-    "budget": 500
-  }'
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Hyderabad","budget":500}'
 ```
 
 Response (`201 Created`):
@@ -207,39 +107,48 @@ Response (`201 Created`):
 }
 ```
 
-Supported values:
-- `diet`: `veg`, `jain`, `eggetarian`, `nonveg`
-- `city`: `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`
-- `allergens`: canonical (`dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg`, `shellfish`) plus unambiguous aliases such as `peanuts` → `peanut`, `tree nuts` → `tree_nut`, `prawns` → `shellfish`.
-- `budget`: optional integer rupees (`50`–`100000`), defaults to `500` (`50000` paise).
+## Policy Highlights
 
-## Running Locally & Testing
+- **Diet matrix:** `veg` (only `veg`), `jain` (`veg` + `jainFriendly=true`), `eggetarian` (`veg` + `egg`), `nonveg` (all). Search filters may tighten restrictions but never weaken the stored profile.
+- **Allergens:** Canonical (`dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg`, `shellfish`) plus alias normalization (`peanuts`/`groundnuts` → `peanut`, `tree nuts` → `tree_nut`, `prawns` → `shellfish`, `milk` → `dairy`, etc.).
+- **Budget:** Stored in integer paise. Active budget defaults to `profile.defaultBudgetPaise` unless explicitly provided per request (`budgetRupees`). Delivery fee is `₹0` (no hidden fees). Never silently exceeded.
+- **Single-restaurant cart:** Adding from a different restaurant returns `409 RESTAURANT_CONFLICT` instead of silently clearing the cart.
+- **Simulated ETA:** `prepMinutes + travelMinutes`, where `prepMinutes = max(item.prepMinutes) + min(10, (distinctItems - 1) * 2)` and `travelMinutes = clamp(ceil(haversineKm / speedKmh * 60), 5, 90)`. Clearly marked `simulated: true`.
+- **High-value orders (`> ₹2,000`):** Require an explicit server-side `POST /api/orders/confirm-high-value` step before `placeOrder` will succeed.
+- **Cancellation cutoff:** Allowed in `PLACED`, `ACCEPTED`, `PREPARING`; rejected in `OUT_FOR_DELIVERY` and `DELIVERED`.
+
+## Frontend Smoke-Test Pages (`apps/web`)
+
+- `/` — Phase status overview
+- `/login` & `/signup` — Auth with dietary profile setup
+- `/profile` — View/edit diet, allergens, city, address, budget
+- `/restaurants` — Search, filter, inspect safe menus, add to cart
+- `/orders` — Cart controls, order preview, high-value confirmation step, order placement, lifecycle timeline & cancellation
+
+## Verification Commands
 
 ```bash
-# Start backend API and frontend web app (separate terminals)
-npm run dev:api
-npm run dev:web
-
-# Verification commands
-npm run build:shared
+npm run validate:dataset
+npm run db:validate
 npm run typecheck
 npm run lint
 npm test
-npm run build
+npm run build:api
+npm run build:web
 ```
 
-Database integration tests in `apps/api/tests/auth-integration.test.ts` run **only** when `TEST_DATABASE_URL` is configured, preventing accidental writes to the main competition database.
+Database integration tests (`auth-integration.test.ts`, `commerce-integration.test.ts`) are gated on `TEST_DATABASE_URL` so they never write to or clean the primary competition database.
 
-## Known Limitations (Phase 1)
+## Known Limitations
 
-- Primary Neon PostgreSQL is migrated (`20261222080633_init`) and seeded (`120` restaurants, `3,000` dishes), but a separate `TEST_DATABASE_URL` has not been configured yet so DB integration tests remain skipped to protect the main database.
-- Only auth, profile, and dataset foundation are implemented.
-- Re-seeding updates all 3,000 dishes sequentially in batches of 100 (~5 min over remote WAN latency to `ap-southeast-1`); can be optimized with diff-checking or bulk SQL later.
-- Frontend stores the JWT in `localStorage` for Phase 1 simplicity; review `ARCHITECTURE.md` for planned hardening trade-offs.
+- `TEST_DATABASE_URL` is not configured yet, so real PostgreSQL integration suites remain skipped to protect the main database.
+- LLM-level prompt-injection resistance is **not** tested yet because the AI agent is not built until Phase 4; Phase 2 guarantees untrusted `description` fields are excluded from commerce DTOs.
+- Re-seeding updates all 3,000 dishes sequentially in batches of 100 (~5 min over remote WAN latency to `ap-southeast-1`).
+- Frontend stores JWT in `localStorage` for Phase 1–2 simplicity.
+- `npm audit --omit=dev` shows 0 critical vulnerabilities and 6 high / 1 moderate transitive advisories (`prisma` CLI deps, `next@15` bundled `postcss`, `zod@3` requiring breaking v4 upgrade); mitigated partially by `64kb` body limits and bounded Zod schemas.
 
-## Planned Future Phases
+## Planned Next Phases
 
-- **Phase 2 — Commerce Engine:** Restaurant search, menu queries, cart mutations with `version` bumping, ETA calculation, order previews with confirmation fingerprints, atomic single-use order placement, tracking, and cancellation.
-- **Phase 3 — Guardrails & MCP Server:** Deterministic diet/allergen/budget/high-value (`> ₹2,000`) guardrails and remote Streamable HTTP `/mcp` server exposing the 8 mandatory tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
-- **Phase 4 — Genie AI Agent & Web UX:** Vercel AI SDK tool-calling agent integrated with `/mcp`, untrusted-data isolation, and interactive chat/cart/order UI.
-- **Phase 5 — Order Simulator & Evals:** Lifecycle status transitions and reproducible evaluation runner across the 40 supplied intents.
+- **Phase 3:** Remote Streamable HTTP `/mcp` server exposing all 8 mandatory tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) calling Phase 2 services directly.
+- **Phase 4:** Genie AI agent (tool-calling LLM via MCP with explicit user consent for high-value orders) + chat UI.
+- **Phase 5:** Automated evaluation runner across the 40 supplied intents.

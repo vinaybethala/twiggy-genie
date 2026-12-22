@@ -4,40 +4,36 @@ This log records actual AI assistance used during development, what was generate
 
 ## Phase 1 — Monorepo Foundation, Schema, Auth, Profile & Web Shell
 
-- **Date:** 2026-12-21
+- **Date:** 2026-12-21 – 2026-12-22
 - **Assistant:** Antigravity (AI coding assistant)
-- **Human review status:** Pending owner review before Phase 2.
+- **Summary:** Initialized npm workspaces monorepo, shared package (`@twiggy/shared`), Prisma schema (11 models, integer paise), dataset validator, idempotent seed script, auth/profile/eval-token Express API, security middleware, Next.js foundation (`/`, `/login`, `/signup`, `/profile`), tests, and documentation.
+- **Neon verification:** Migration `20261222080633_init` applied; `npm run db:seed` verified idempotently (`120` restaurants, `3,000` dishes); live `/api/health` returned `200 ok`.
+- **Pushed to GitHub:** 8 commits (`5e22cfd`..`d48cf0e`) pushed to `origin/main` after owner approval.
+
+## Phase 2 — Commerce Engine, Deterministic Guardrails & Order Simulation
+
+- **Date:** 2026-12-22
+- **Assistant:** Antigravity (AI coding assistant)
+- **Human review status:** Pending owner review before Phase 3.
 
 ### Generated Components
 
-1. **Workspace & Tooling:** `package.json`, `tsconfig.base.json`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `.gitignore`, `.env.example`.
-2. **Dataset Organization & Validation:** Moved supplied dataset files intact into `data/` (original readme preserved as `data/DATASET_README.md`) and created `apps/api/scripts/validate-dataset.ts` to check counts, IDs, foreign keys, ranges, allergens, README discrepancies, and prompt-injection warnings without modifying source records.
-3. **Shared Package (`@twiggy/shared`):** Constants (cities, deterministic city-center fallback coordinates, diets, allergens, alias map, error codes, paise helpers), strict Zod schemas, and API DTO types.
-4. **Database Schema & Seeding:** `apps/api/prisma/schema.prisma` (11 models using integer paise, original string IDs, cart versioning, confirmation hash/fingerprint/expiry/consumption fields) and idempotent `apps/api/prisma/seed.ts`.
-5. **Backend API (`@twiggy/api`):** Environment validation (`src/config/env.ts`), redacted JSON logger (`src/config/logger.ts`), Prisma manager (`src/config/db.ts`), security/CORS/rate-limit middleware (`src/middleware/security.ts`), centralized error handler (`src/middleware/error.ts`), JWT/bcrypt auth helpers and routes (`src/auth/*`), `createApp` factory (`src/app.ts`), and graceful-shutdown server (`src/server.ts`).
-6. **Frontend Foundation (`@twiggy/web`):** Next.js 15 + Tailwind CSS 3 shell with responsive `Navbar`, typed API client (`src/lib/api.ts`), `useAuth` hook, `/`, `/login`, `/signup`, and `/profile` pages.
-7. **Tests & Documentation:** `dataset.test.ts`, `auth-unit.test.ts`, `http-validation.test.ts`, `auth-integration.test.ts` (gated on `TEST_DATABASE_URL`), `README.md`, and `ARCHITECTURE.md`.
+1. **Shared contracts (`@twiggy/shared`):** Updated `ORDER_STATUSES` (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, `CANCELLED`), added commerce error codes, quantity/fee/ETA constants, strict Zod query/body schemas, and AI-safe DTOs (excluding `Restaurant.description`).
+2. **Prisma schema & migration:** Updated `OrderStatus` enum and added `accepted_at`, `preparing_at`, `out_for_delivery_at`, `delivered_at` columns (`20261222082500_phase2_order_lifecycle`). Applied cleanly on Neon and regenerated Prisma client.
+3. **Guardrails (`apps/api/src/guardrails/index.ts`):** Pure deterministic checks for diet matrix (`veg`, `jain`, `eggetarian`, `nonveg`), strict diet tightening, allergen normalization/union/conflict detection, restaurant availability, integer quantity limits, budget enforcement, and high-value (`> ₹2,000`) threshold.
+4. **ETA & Confirmation helpers (`apps/api/src/commerce/eta.ts`, `confirmation.ts`, `mappers.ts`):** Haversine distance, configurable travel speed, city-center fallback, multi-dish prep aggregation, CSPRNG confirmation tokens with SHA-256 hashing, canonical preview fingerprinting, and safe restaurant projection omitting untrusted `description`.
+5. **Commerce services & REST routes (`apps/api/src/commerce/*`, `apps/api/src/simulator/lifecycle.ts`):** Profile-enforced restaurant search, safe menu view, single-restaurant cart with versioning, preview, explicit high-value second-step confirmation, atomic single-use transactional order placement, timestamp-based monotonic simulator with injectable clock, tracking, and cancellation cutoff before `OUT_FOR_DELIVERY`.
+6. **Config & Logging:** Added configurable ETA/TTL/simulator env defaults and redacted `confirmationId`/`confirmationToken` in structured JSON logs.
+7. **Frontend smoke-test UI (`apps/web/`):** Extended API client and `Navbar`, updated `/` status, and implemented `/restaurants` and `/orders` wired to real backend endpoints.
+8. **Tests:** Added `guardrails-eta-lifecycle.test.ts` (10 tests), `commerce-http.test.ts` (2 tests), and `commerce-integration.test.ts` (3 real-DB tests gated on `TEST_DATABASE_URL`).
 
-### Verification Status
+### Verification Results
 
-Verification commands executed in Phase 1:
-
-- `npm install`: succeeded (403 packages installed, `package-lock.json` generated).
-- `npm run build:shared`: passed (`tsc -p tsconfig.json`).
-- `npm run validate:dataset`: passed (0 errors; warnings logged for `spice_level=0`, `price_band` max `3`, and 8 prompt-injection descriptions preserved verbatim).
-- `npm run db:validate`: passed (with placeholder `DATABASE_URL`).
-- `npm run db:generate`: passed (`Prisma Client v6.19.3`).
+- `npm run validate:dataset`: passed (0 errors; 3 informational warnings preserved verbatim).
+- `npm run db:validate`: passed.
+- `prisma migrate deploy` (`20261222082500_phase2_order_lifecycle`): applied cleanly on Neon.
 - `npm run typecheck`: passed across `@twiggy/shared`, `@twiggy/api`, and `@twiggy/web`.
 - `npm run lint`: passed (0 errors).
-- `npm test`: `14 passed | 3 skipped (17)` — 3 real PostgreSQL integration tests in `auth-integration.test.ts` are skipped/blocked until `TEST_DATABASE_URL` is configured.
-- `npm run build:api` and `npm run build:web`: both passed (Next.js 15.5.31 static prerendering of `/`, `/login`, `/signup`, `/profile`).
-- Live Neon PostgreSQL (`2026-12-22`):
-  - Initial migration `20261222080633_init` created and applied cleanly via `prisma migrate dev --name init`.
-  - First `npm run db:seed`: `120 inserted, 0 updated` restaurants; `3000 inserted, 0 updated` dishes (verified counts: 120 / 3,000).
-  - Second `npm run db:seed` (idempotency check): `0 inserted, 120 updated` restaurants; `0 inserted, 3000 updated` dishes (verified counts: 120 / 3,000).
-  - Live `GET /api/health` probe against Neon returned `200 OK` with `{"status":"ok","database":"connected"}`.
-
-Not yet completed:
-
-- Separate isolated `TEST_DATABASE_URL` database and DB integration test run (`apps/api/tests/auth-integration.test.ts` remains skipped so tests never write to the main database).
-- Human code review by the project owner.
+- `npm test`: `5 passed | 2 skipped (7)` files — **`26 passed | 6 skipped (32)` tests** (real DB integration suites skipped pending `TEST_DATABASE_URL`).
+- `npm run build:api` & `npm run build:web`: both passed (Next.js 15.5.31 static prerendering of `/`, `/login`, `/signup`, `/profile`, `/restaurants`, `/orders`).
+- Live API smoke probe (`GET /api/health`, `GET /api/restaurants`, `GET /api/does-not-exist`): verified against Neon.

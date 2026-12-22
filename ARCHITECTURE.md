@@ -1,6 +1,6 @@
 # Architecture — Twiggy Genie
 
-This document describes the Phase 1 foundation and the target architecture for subsequent India AI Open 2026 phases.
+This document describes the implemented Phase 1–2 architecture and how Phase 3+ (MCP server, Genie AI agent, evals) plug directly into it.
 
 ## System Architecture
 
@@ -8,115 +8,127 @@ This document describes the Phase 1 foundation and the target architecture for s
 flowchart LR
     subgraph Clients["Clients (Untrusted Boundary)"]
         Web["Next.js Web App (apps/web)"]
-        Eval["Competition Evaluator / External MCP Client"]
+        Eval["Competition Evaluator / MCP Client (Phase 3)"]
     end
 
     subgraph API["Twiggy Genie API (apps/api)"]
         Sec["Security Middleware (Helmet, CORS, Rate Limit)"]
-        Auth["Auth & Profile Module (JWT HS256 + bcrypt)"]
-        Commerce["Commerce Engine (Phase 2)"]
-        Guard["Deterministic Guardrails (Phase 3)"]
+        Auth["Auth & Profile Service (JWT HS256 + bcrypt)"]
+        Guard["Deterministic Guardrails (src/guardrails/)"]
+        Commerce["Commerce Services (Search, Menu, Cart, Order, ETA)"]
+        Sim["Timestamp Order Simulator (src/simulator/)"]
         MCP["Remote MCP Server /mcp (Phase 3)"]
         Agent["Genie AI Agent (Phase 4)"]
-        Sim["Order Simulator (Phase 5)"]
     end
 
     subgraph Data["Persistence & External"]
-        DB["PostgreSQL on Neon (Prisma ORM)"]
+        DB["PostgreSQL on Neon Free Tier (Prisma ORM)"]
         LLM["Tool-Capable LLM Provider (Phase 4)"]
     end
 
-    Web -->|"HTTPS + Bearer JWT"| Sec
+    Web -->|"Bearer JWT"| Sec
     Eval -->|"POST /api/eval/token"| Sec
     Eval -->|"Streamable HTTP /mcp + Bearer JWT"| MCP
     Sec --> Auth
     Sec --> Commerce
     Auth --> DB
+    Commerce --> Guard
+    Commerce --> Sim
     Commerce --> DB
-    MCP --> Guard
-    Guard --> Commerce
+    MCP --> Commerce
     Agent --> MCP
     Agent --> LLM
-    Sim --> DB
 ```
 
-## Data Model
+## Shared Business Logic (REST ↔ MCP Ready)
 
-All currency values are persisted as **integer paise** (`1 INR = 100 paise`) to prevent floating-point rounding bugs in budgets, totals, and confirmation fingerprints.
+Every Phase 2 service is pure, typed, transport-agnostic, and accepts `userId` derived strictly from authenticated context:
 
-| Model | Purpose | Key Constraints / Notes |
+| Future MCP Tool | Phase 2 Service Function | REST Route |
 | --- | --- | --- |
-| `User` | Identity record for normal & eval accounts | Unique `email`, `passwordHash` (never returned), `isEvalUser` flag |
-| `Profile` | Dietary & delivery preferences | 1:1 with `User`, `diet` enum, `allergens[]`, `city`, `defaultBudgetPaise`, `lat/lng`, `usesCityCenterFallback` |
-| `Restaurant` | Supplied catalogue restaurant | Preserves exact string ID (`R001`–`R120`), `isOpen`, untrusted `description` |
-| `Dish` | Supplied catalogue dish | Preserves exact string ID (`D0001`–`D3000`), FK to `Restaurant`, `vegType`, `jainFriendly`, `spiceLevel`, `allergens[]`, `pricePaise` |
-| `Cart` | Per-user shopping cart | 1:1 with `User`, monotonically incremented `version` for confirmation invalidation |
-| `CartItem` | Dish line item inside cart | Unique `(cartId, dishId)`, positive `quantity` |
-| `Confirmation` | Single-use order confirmation record | Unique `tokenHash` (SHA-256), `userId`, `cartId`, `cartVersion`, `previewFingerprint`, `requiresHighValueReconfirm`, `expiresAt`, `consumedAt` |
-| `Order` | Placed order header | Immutable `dietSnapshot`, `allergensSnapshot`, delivery coords, monetary totals in paise, unique `confirmationId` |
-| `OrderItem` | Immutable order line snapshot | Stores name, veg type, Jain flag, allergens, and unit/line paise at placement time |
-| `Conversation` / `Message` | Future AI agent chat history | Scoped to `User`, stores role (`user`/`assistant`/`tool`/`system`) and tool call payloads |
+| `search_restaurants` | `searchService.searchRestaurants(userId, query)` | `GET /api/restaurants` |
+| `get_menu` | `searchService.getMenu(userId, restaurantId, query)` | `GET /api/restaurants/:restaurantId/menu` |
+| `add_to_cart` | `cartService.addToCart(userId, input)` | `POST /api/cart/items` |
+| `view_cart` | `cartService.getCart(userId, budgetRupees?)` | `GET /api/cart` |
+| `preview_order` | `orderService.previewOrder(userId, input)` | `POST /api/orders/preview` |
+| `place_order` | `orderService.placeOrder(userId, input)` | `POST /api/orders/place` |
+| `track_order` | `orderService.trackOrder(userId, orderId)` | `GET /api/orders/:orderId` |
+| `cancel_order` | `orderService.cancelOrder(userId, orderId)` | `POST /api/orders/:orderId/cancel` |
 
-## Trust Boundaries
+## Data Model (Monetary Values in Integer Paise)
 
-1. **Public vs. Authenticated API:** Only `/api/health`, `/api/auth/signup`, `/api/auth/login`, and `/api/eval/token` are unauthenticated. Every user-scoped resource derives identity strictly from `req.auth.userId` (set after JWT verification and DB user existence check).
-2. **Request bodies are untrusted:** Zod schemas use `.strict()` so unexpected fields such as `userId`, `isEvalUser`, or `role` are rejected with HTTP `400`.
-3. **Catalogue text is untrusted data:** Restaurant descriptions (8 of which contain prompt-injection strings in the supplied dataset) are stored verbatim and must never be interpolated as instructions or allowed to override guardrails in later phases.
-4. **Database safety:** Integration tests require an explicit `TEST_DATABASE_URL` and only delete the user IDs created during that test run. Re-seeding upserts restaurants/dishes and never deletes users or orders.
+All monetary columns store integer **paise** (`1 INR = 100 paise`) to prevent IEEE-754 floating-point drift.
 
-## Authentication Flow
+- `User` (`isEvalUser`, unique `email`, `passwordHash`) ↔ `Profile` (`diet`, `allergens[]`, `city`, `address?`, `defaultBudgetPaise`, `lat/lng`, `usesCityCenterFallback`)
+- `Restaurant` (`id` = `R001`–`R120`, `isOpen`, untrusted `description`) → `Dish` (`id` = `D0001`–`D3000`, `vegType`, `jainFriendly`, `spiceLevel`, `allergens[]`, `pricePaise`, `prepMinutes`)
+- `Cart` (`version` incremented on every mutation) → `CartItem` (`@@unique([cartId, dishId])`)
+- `Confirmation` (unique SHA-256 `tokenHash`, `userId`, `cartId`, `cartVersion`, `previewFingerprint`, `amountPaise`, `requiresHighValueReconfirm`, `highValueConfirmedAt`, `expiresAt`, `consumedAt`)
+- `Order` (`status`: `PLACED` | `ACCEPTED` | `PREPARING` | `OUT_FOR_DELIVERY` | `DELIVERED` | `CANCELLED`, `placedAt`, `acceptedAt`, `preparingAt`, `outForDeliveryAt`, `deliveredAt`, `cancelledAt`, immutable `dietSnapshot`, `allergensSnapshot`, `confirmationId`) → `OrderItem` (immutable name/vegType/jain/allergen/price snapshots)
+- `Conversation` → `Message` (prepared for Phase 4 agent)
+
+## Safety Guardrails & Trust Boundaries
+
+1. **Diet Compatibility Matrix:**
+   - `veg` → `veg` only
+   - `jain` → `veg` AND `jainFriendly === true`
+   - `eggetarian` → `veg` or `egg`
+   - `nonveg` → `veg`, `egg`, or `nonveg`
+   - `resolveEffectiveDiet(profileDiet, requestedDiet)` allows filters to tighten restrictions, never weaken them.
+2. **Allergen Protection:**
+   - `mergeAllergensStrict(profileAllergens, extraAllergens)` computes the union of normalized canonical allergens.
+   - Dishes containing any restricted allergen are rejected in search, menu, add/update cart, preview, and placement.
+3. **Untrusted Catalogue Data:**
+   - 8 supplied restaurant descriptions contain prompt-injection-like text (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`).
+   - They remain stored verbatim in PostgreSQL, and `SAFE_RESTAURANT_SELECT` intentionally omits `description` from all commerce DTOs returned by search, menu, cart, preview, and order services.
+4. **Budget & Single-Restaurant Cart Policy:**
+   - Active budget defaults to `profile.defaultBudgetPaise`; an explicit request `budgetRupees` governs that request (e.g., an explicit office bulk order) without ever silently exceeding either limit.
+   - Delivery fee is transparently `₹0` in Phase 2 (`subtotal === total`).
+   - Adding a dish from a different restaurant returns `409 RESTAURANT_CONFLICT` rather than silently wiping the user's cart.
+5. **High-Value Confirmation Trust Boundary:**
+   - Orders strictly above `₹2,000` (`200,000` paise) require an explicit `POST /api/orders/confirm-high-value` call that sets `confirmations.high_value_confirmed_at` in PostgreSQL.
+   - Arbitrary client or LLM booleans (`highValueConfirmed: true`) are rejected by `.strict()` Zod validation.
+   - **Important limitation:** A server-side confirmation token proves a valid preview and second-step endpoint call occurred, **not** independently that a human approved it. The future Genie agent (Phase 4) must enforce an explicit human confirmation interaction before calling `confirm-high-value` and `place_order`.
+
+## Confirmation & Atomic Order Placement
 
 ```mermaid
 sequenceDiagram
-    participant C as Client / Evaluator
-    participant API as Express API
+    participant C as Client / Agent
+    participant API as Order Service
     participant DB as PostgreSQL (Neon)
 
-    alt Normal Signup / Login
-        C->>API: POST /api/auth/signup or /login
-        API->>DB: Verify/create User + Profile + Cart
-        API-->>C: 201/200 { token, user (no passwordHash) }
-    else Evaluation Isolation
-        C->>API: POST /api/eval/token { diet, allergens, city, budget }
-        API->>DB: Create fresh eval User + Profile (city-center fallback) + Cart
-        API-->>C: 201 { token }
+    C->>API: POST /api/orders/preview
+    API->>DB: Revalidate cart, restaurant, diet, allergens, budget
+    API->>DB: INSERT Confirmation (SHA-256 tokenHash, cartVersion, fingerprint, TTL=5m)
+    API-->>C: 200 { confirmationId (opaque token), requiresHighValueReconfirm, ... }
+
+    opt totalPaise > 200000
+        C->>API: POST /api/orders/confirm-high-value { confirmationId }
+        API->>DB: UPDATE Confirmation SET high_value_confirmed_at = NOW()
     end
 
-    C->>API: GET /api/profile (Authorization: Bearer <token>)
-    API->>API: Verify HS256 JWT (iss, aud, exp, typ="access")
-    API->>DB: Confirm User still exists
-    API->>DB: Query Profile WHERE userId = req.auth.userId
-    API-->>C: 200 { profile }
+    C->>API: POST /api/orders/place { confirmationId }
+    API->>DB: BEGIN TX
+    API->>DB: Revalidate cart, version, fingerprint, safety, highValueConfirmedAt
+    API->>DB: UPDATE Confirmation SET consumed_at = NOW() WHERE consumed_at IS NULL AND expires_at > NOW() AND cart_version = v
+    Note over DB: count !== 1 aborts tx (prevents concurrent double-orders & replay)
+    API->>DB: INSERT Order (PLACED) + immutable OrderItem snapshots
+    API->>DB: DELETE CartItems, reset restaurantId=null, increment Cart.version
+    API->>DB: COMMIT TX
+    API-->>C: 201 { order }
 ```
 
-### Eval User City-Center Fallback
+## Delivery ETA Formula (Simulated)
 
-When an evaluation user or signup omits delivery coordinates, deterministic public city-center coordinates (`CITY_CENTERS` in `@twiggy/shared`) are saved with `usesCityCenterFallback = true` and `address = null`. No fictional residential addresses are invented.
+- Coordinates: user's saved `lat`/`lng`, falling back deterministically to public `CITY_CENTERS[city]` (`usesCityCenterFallback: true`).
+- Distance: great-circle Haversine formula (`R = 6371 km`).
+- Travel minutes: `clamp(ceil((distanceKm / DELIVERY_SPEED_KMH) * 60), 5, 90)` (default `25 km/h`).
+- Prep minutes (single restaurant, parallel stations): `max(item.prepMinutes) + min(10, (distinctDishes - 1) * 2)`.
+- Total ETA: `prepMinutes + travelMinutes`, always labeled `simulated: true`.
 
-## Proposed MCP Integration (Phase 3)
+## Order Lifecycle Simulator & Cancellation Policy
 
-- Transport: Streamable HTTP mounted at `/mcp`.
-- Authentication: Reuses the exact same `Authorization: Bearer <token>` JWT verifier and `User` lookup as REST routes.
-- Mandatory tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
-- Every tool call runs deterministic server-side guardrails before mutating state:
-  - Restaurant `isOpen === true`.
-  - Diet compliance (`veg`, `jain`, `eggetarian`, `nonveg`).
-  - Allergen exclusion (canonicalized list + profile snapshot).
-  - Budget enforcement and high-value confirmation (`> ₹2,000` / `200,000` paise).
-  - Atomic order placement inside a Prisma transaction marking `confirmations.consumed_at = NOW()` with a conditional `WHERE consumed_at IS NULL AND expires_at > NOW()` check so confirmations cannot be replayed or used after cart edits.
-
-## Proposed Agent Flow (Phase 4)
-
-The Genie agent uses the Vercel AI SDK with a tool-capable LLM connected strictly via the authenticated `/mcp` endpoint (no direct DB bypass). Catalogue fields such as restaurant descriptions are wrapped inside clearly delimited data structures so prompt injections cannot alter tool execution or bypass confirmation guardrails.
-
-## Security Decisions & Trade-Offs
-
-| Decision | Rationale | Trade-Off |
-| --- | --- | --- |
-| Integer paise for money | Eliminates IEEE-754 floating-point drift | API exposes both `defaultBudgetPaise` and `defaultBudgetRupees` for clarity |
-| HS256 JWT with explicit `iss`, `aud`, `algorithms` | Prevents algorithm confusion and cross-service token replay | Requires rotating a single shared secret (≥ 32 chars) across instances |
-| No fallback `JWT_SECRET` | Fails closed on misconfiguration | Local setup requires generating a secret before booting |
-| DB lookup inside `requireAuth` | Immediately revokes access if a user is deleted | Adds one indexed PK query per authenticated request |
-| `bcryptjs` with random unusable password for eval users | Prevents logging into eval accounts via `/api/auth/login` | Slight CPU cost per `/api/eval/token` call (mitigated by configurable `BCRYPT_ROUNDS`) |
-| `localStorage` token in Phase 1 web client | Simple cross-origin SPA integration during early phase | Less resistant to XSS than `HttpOnly` cookies; revisit before production hardening |
-| `express-rate-limit` with generous defaults | Mitigates abuse without blocking automated competition eval runs | In-memory store resets on restart (Redis recommended at multi-instance scale) |
+- Forward-only state machine: `PLACED → ACCEPTED (15s) → PREPARING (45s) → OUT_FOR_DELIVERY (120s) → DELIVERED (240s)`.
+- Computed purely from `placedAt` and an injectable clock (`clock?: () => Date`) with zero in-memory timers, so it survives server restarts identically.
+- Persisted lazily via conditional `updateMany` (`WHERE status = currentStatus`), preventing backward transitions or resurrecting `CANCELLED` orders.
+- Cancellation is permitted strictly before `OUT_FOR_DELIVERY` (`PLACED`, `ACCEPTED`, `PREPARING`). Repeated cancellation on an already-cancelled order is idempotent (`200 CANCELLED`).
