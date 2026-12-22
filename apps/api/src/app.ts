@@ -5,6 +5,7 @@ import { createAuthRouter } from './auth/routes.js';
 import { createCommerceRouter } from './commerce/routes.js';
 import type { AppEnv } from './config/env.js';
 import { logger } from './config/logger.js';
+import { createMcpRouter } from './mcp/routes.js';
 import { createErrorHandler, notFoundHandler } from './middleware/error.js';
 import { createCorsMiddleware, createHelmetMiddleware } from './middleware/security.js';
 
@@ -61,6 +62,7 @@ export function createApp({ env, prisma, clock }: CreateAppOptions): Express {
 
   app.use('/api', createAuthRouter(env, prisma));
   app.use('/api', createCommerceRouter(env, prisma, { clock }));
+  app.use('/mcp', createMcpRouter(env, prisma, { clock }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(env.NODE_ENV === 'production'));
