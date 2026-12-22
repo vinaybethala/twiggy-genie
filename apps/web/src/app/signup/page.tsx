@@ -36,6 +36,7 @@ export default function SignupPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [city, setCity] = useState<SupportedCity>('Bengaluru');
   const [diet, setDiet] = useState<Diet>('veg');
   const [budget, setBudget] = useState(String(DEFAULT_BUDGET_RUPEES));
@@ -53,9 +54,17 @@ export default function SignupPage() {
     event.preventDefault();
     setError(null);
 
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
     const parsedBudget = Number(budget);
-    if (!Number.isInteger(parsedBudget) || parsedBudget < 50) {
-      setError('Budget must be a whole rupee amount of at least ₹50.');
+    if (!Number.isInteger(parsedBudget) || parsedBudget < 50 || parsedBudget > 100000) {
+      setError('Budget must be a whole rupee amount between ₹50 and ₹100,000.');
       return;
     }
 
@@ -71,7 +80,7 @@ export default function SignupPage() {
         budget: parsedBudget,
       });
       setStoredToken(response.token);
-      router.push('/profile');
+      router.push('/genie');
       router.refresh();
     } catch (err) {
       setError(
@@ -85,23 +94,25 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="mx-auto max-w-lg">
-      <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">Create account</h1>
-        <p className="mt-1.5 text-sm text-stone-600">
-          Set up your isolated account with dietary preferences and allergen exclusions.
-        </p>
+    <div className="mx-auto max-w-lg py-4">
+      <div className="tg-card p-7 sm:p-8">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Create account</h1>
+          <p className="mt-1 text-sm text-stone-600">
+            Configure your dietary rules, allergen exclusions, city, and default budget.
+          </p>
+        </div>
 
         {error && (
           <div
             role="alert"
-            className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            className="mb-5 rounded-xl border border-danger/30 bg-red-50 px-4 py-3 text-sm text-danger"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label htmlFor="signup-name" className="block text-sm font-medium text-stone-700">
@@ -109,13 +120,12 @@ export default function SignupPage() {
               </label>
               <input
                 id="signup-name"
-                name="name"
                 type="text"
                 autoComplete="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Aarav Sharma"
-                className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400"
+                placeholder="Your name"
+                className="tg-input mt-1.5"
               />
             </div>
 
@@ -125,14 +135,13 @@ export default function SignupPage() {
               </label>
               <input
                 id="signup-email"
-                name="email"
                 type="email"
                 autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400"
+                className="tg-input mt-1.5"
               />
             </div>
 
@@ -140,18 +149,27 @@ export default function SignupPage() {
               <label htmlFor="signup-password" className="block text-sm font-medium text-stone-700">
                 Password
               </label>
-              <input
-                id="signup-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  id="signup-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="tg-input pr-16"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
 
             <div>
@@ -162,7 +180,7 @@ export default function SignupPage() {
                 id="signup-city"
                 value={city}
                 onChange={(e) => setCity(e.target.value as SupportedCity)}
-                className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900"
+                className="tg-input mt-1.5"
               >
                 {SUPPORTED_CITIES.map((option) => (
                   <option key={option} value={option}>
@@ -180,7 +198,7 @@ export default function SignupPage() {
                 id="signup-diet"
                 value={diet}
                 onChange={(e) => setDiet(e.target.value as Diet)}
-                className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900"
+                className="tg-input mt-1.5"
               >
                 {DIET_VALUES.map((option) => (
                   <option key={option} value={option}>
@@ -192,7 +210,7 @@ export default function SignupPage() {
 
             <div className="sm:col-span-2">
               <label htmlFor="signup-budget" className="block text-sm font-medium text-stone-700">
-                Default budget (₹ INR)
+                Authorized default budget (₹ INR)
               </label>
               <input
                 id="signup-budget"
@@ -203,22 +221,24 @@ export default function SignupPage() {
                 required
                 value={budget}
                 onChange={(e) => setBudget(e.target.value)}
-                className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900"
+                className="tg-input mt-1.5"
               />
             </div>
           </div>
 
           <fieldset>
-            <legend className="text-sm font-medium text-stone-700">Allergens to avoid</legend>
+            <legend className="text-sm font-medium text-stone-700">
+              Allergens to exclude <span className="font-normal text-stone-400">(catalogue-listed)</span>
+            </legend>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {CANONICAL_ALLERGENS.map((item) => {
                 const checked = allergens.includes(item);
                 return (
                   <label
                     key={item}
-                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                    className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition-colors ${
                       checked
-                        ? 'border-brand-500 bg-brand-50 text-brand-700'
+                        ? 'border-brand-500 bg-brand-50 text-brand-700 font-medium'
                         : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
@@ -235,11 +255,7 @@ export default function SignupPage() {
             </div>
           </fieldset>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <button type="submit" disabled={submitting} className="tg-btn-primary w-full py-2.5">
             {submitting ? 'Creating account…' : 'Create account'}
           </button>
         </form>

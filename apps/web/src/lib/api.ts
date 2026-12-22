@@ -13,6 +13,7 @@ import type {
   MenuResponseDto,
   OrderDto,
   OrderPreviewDto,
+  OrderTrackSseEvent,
   ProfileDto,
   SearchRestaurantsResponseDto,
   SignupInput,
@@ -164,9 +165,11 @@ export const apiClient = {
   searchRestaurants(params: {
     q?: string;
     cuisine?: string;
+    diet?: string;
     maxPriceRupees?: number;
     maxEtaMinutes?: number;
     minRating?: number;
+    minSpiceLevel?: number;
     maxSpiceLevel?: number;
     jainOnly?: boolean;
     openOnly?: boolean;
@@ -334,9 +337,7 @@ export async function streamAgentRequest(params: {
     buffer = parts.pop() ?? '';
 
     for (const chunk of parts) {
-      const line = chunk
-        .split('\n')
-        .find((l) => l.startsWith('data: '));
+      const line = chunk.split('\n').find((l) => l.startsWith('data: '));
       if (!line) continue;
       const jsonStr = line.slice(6).trim();
       if (!jsonStr) continue;
@@ -344,6 +345,56 @@ export async function streamAgentRequest(params: {
         params.onEvent(JSON.parse(jsonStr) as AgentSseEvent);
       } catch {
         // Ignore malformed partial event frames safely.
+      }
+    }
+  }
+}
+
+export async function streamOrderTrack(params: {
+  orderId: string;
+  onEvent: (event: OrderTrackSseEvent) => void;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const token = getStoredToken();
+  if (!token) {
+    throw new ApiClientError(401, 'UNAUTHORIZED', 'Please sign in to track orders.');
+  }
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/orders/${encodeURIComponent(params.orderId)}/stream`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'text/event-stream',
+      },
+      signal: params.signal,
+      cache: 'no-store',
+    },
+  );
+
+  if (!response.ok || !response.body) {
+    throw new ApiClientError(response.status, 'STREAM_ERROR', 'Unable to open live tracking stream.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split('\n\n');
+    buffer = parts.pop() ?? '';
+
+    for (const chunk of parts) {
+      const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+      if (!line) continue;
+      try {
+        params.onEvent(JSON.parse(line.slice(6).trim()) as OrderTrackSseEvent);
+      } catch {
+        // Ignore malformed frame safely.
       }
     }
   }

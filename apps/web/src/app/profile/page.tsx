@@ -145,15 +145,15 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
+    <div className="mx-auto max-w-2xl space-y-6 py-2">
+      <div className="tg-card p-7 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-200 pb-5">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-stone-900">Your Profile</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-ink">Dietary Preferences</h1>
             <p className="mt-1 text-sm text-stone-600">{user.email}</p>
           </div>
           <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-stone-700">
-            Account ID: {user.id.slice(0, 10)}…
+            Authorized max budget: ₹{user.profile.defaultBudgetRupees}
           </span>
         </div>
 
@@ -286,7 +286,12 @@ export default function ProfilePage() {
           </div>
 
           <fieldset>
-            <legend className="text-sm font-medium text-stone-700">Allergens to exclude</legend>
+            <legend className="text-sm font-medium text-stone-700">
+              Allergens to exclude{' '}
+              <span className="font-normal text-stone-400">
+                (matched against catalogue-listed info; never weakened by chat)
+              </span>
+            </legend>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {CANONICAL_ALLERGENS.map((item) => {
                 const checked = allergens.includes(item);

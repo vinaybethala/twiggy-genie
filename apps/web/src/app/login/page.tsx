@@ -9,18 +9,28 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    setSubmitting(true);
 
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (!password) {
+      setError('Enter your password.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const response = await apiClient.login({ email: email.trim(), password });
       setStoredToken(response.token);
-      router.push('/profile');
+      router.push('/genie');
       router.refresh();
     } catch (err) {
       setError(
@@ -34,23 +44,25 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md">
-      <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">Sign in</h1>
-        <p className="mt-1.5 text-sm text-stone-600">
-          Access your Twiggy Genie dietary profile and preferences.
-        </p>
+    <div className="mx-auto max-w-md py-6">
+      <div className="tg-card p-7 sm:p-8">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Sign in</h1>
+          <p className="mt-1 text-sm text-stone-600">
+            Access Genie Chat, your saved dietary rules, and order history.
+          </p>
+        </div>
 
         {error && (
           <div
             role="alert"
-            className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            className="mb-5 rounded-xl border border-danger/30 bg-red-50 px-4 py-3 text-sm text-danger"
           >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
             <label htmlFor="login-email" className="block text-sm font-medium text-stone-700">
               Email address
@@ -64,7 +76,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400"
+              className="tg-input mt-1.5"
             />
           </div>
 
@@ -72,24 +84,30 @@ export default function LoginPage() {
             <label htmlFor="login-password" className="block text-sm font-medium text-stone-700">
               Password
             </label>
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              className="mt-1.5 block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400"
-            />
+            <div className="relative mt-1.5">
+              <input
+                id="login-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="tg-input pr-16"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <button type="submit" disabled={submitting} className="tg-btn-primary w-full py-2.5">
             {submitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
