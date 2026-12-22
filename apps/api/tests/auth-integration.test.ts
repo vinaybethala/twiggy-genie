@@ -34,6 +34,12 @@ describe.skipIf(!testDatabaseUrl)('auth, profile, isolation, and eval/token inte
       RATE_LIMIT_WINDOW_MS: 60_000,
       RATE_LIMIT_AUTH_MAX: 200,
       RATE_LIMIT_EVAL_TOKEN_MAX: 200,
+      CONFIRMATION_TTL_SECONDS: 300,
+      DELIVERY_SPEED_KMH: 25,
+      SIM_ACCEPTED_AFTER_SECONDS: 15,
+      SIM_PREPARING_AFTER_SECONDS: 45,
+      SIM_OUT_FOR_DELIVERY_AFTER_SECONDS: 120,
+      SIM_DELIVERED_AFTER_SECONDS: 240,
     };
 
     app = createApp({ env, prisma });
