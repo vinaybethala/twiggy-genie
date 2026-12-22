@@ -1,0 +1,990 @@
+import type { ConfirmationState, PrismaClient } from '@prisma/client';
+import {
+  ERROR_CODES,
+  paiseToRupees,
+  type AgentMessageDto,
+  type AgentSseEvent,
+  type Allergen,
+  type CartDto,
+  type ConversationDetailDto,
+  type ConversationSummaryDto,
+  type Diet,
+  type OrderDto,
+  type PendingPreviewSummaryDto,
+  type ToolTraceDto,
+} from '@twiggy/shared';
+import { jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
+import type { AppEnv } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import {
+  assertAllergenSafe,
+  assertDietCompatible,
+  type DishSafetyFields,
+} from '../guardrails/index.js';
+import { AppError } from '../middleware/error.js';
+import { decryptSecret, encryptSecret } from './crypto.js';
+import {
+  classifyUserConfirmationReply,
+  compactToolResultForModel,
+  extractConstraintsFromMessage,
+  mergeConversationConstraints,
+  TOOL_LABELS,
+} from './intent-guards.js';
+import { connectMcpClient, type McpSessionClient } from './mcp-client.js';
+import { buildGenieSystemPrompt } from './prompt.js';
+import { classifyLlmError, resolveLlmProvider, type ResolvedLlmProvider } from './provider.js';
+
+export type SseEmit = (event: AgentSseEvent) => void;
+
+export interface AgentServiceDeps {
+  env: AppEnv;
+  prisma: PrismaClient;
+  clock?: () => Date;
+  providerFactory?: (env: AppEnv) => ResolvedLlmProvider;
+  mcpClientFactory?: (params: { mcpUrl: string; bearerToken: string }) => Promise<McpSessionClient>;
+}
+
+const MAX_HISTORY_MESSAGES = 12;
+
+function toConversationSummary(c: {
+  id: string;
+  title: string | null;
+  confirmationState: string;
+  activeDiet: string | null;
+  activeAllergens: string[];
+  activeBudgetPaise: number | null;
+  lastOrderId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): ConversationSummaryDto {
+  return {
+    id: c.id,
+    title: c.title,
+    confirmationState: c.confirmationState as ConversationSummaryDto['confirmationState'],
+    activeDiet: (c.activeDiet as Diet | null) ?? null,
+    activeAllergens: c.activeAllergens as Allergen[],
+    activeBudgetPaise: c.activeBudgetPaise,
+    activeBudgetRupees: c.activeBudgetPaise !== null ? paiseToRupees(c.activeBudgetPaise) : null,
+    lastOrderId: c.lastOrderId,
+    createdAt: c.createdAt.toISOString(),
+    updatedAt: c.updatedAt.toISOString(),
+  };
+}
+
+function buildPendingPreviewSummary(preview: Record<string, unknown>): PendingPreviewSummaryDto {
+  const restaurant = preview.restaurant as PendingPreviewSummaryDto['restaurant'];
+  const eta = preview.eta as { totalMinutes: number };
+  return {
+    cartVersion: Number(preview.cartVersion),
+    restaurant: {
+      id: restaurant.id,
+      name: restaurant.name,
+      city: restaurant.city,
+      cuisine: restaurant.cuisine,
+    },
+    items: (preview.items as PendingPreviewSummaryDto['items']) ?? [],
+    subtotalPaise: Number(preview.subtotalPaise),
+    subtotalRupees: Number(preview.subtotalRupees),
+    deliveryFeePaise: Number(preview.deliveryFeePaise),
+    deliveryFeeRupees: Number(preview.deliveryFeeRupees),
+    totalPaise: Number(preview.totalPaise),
+    totalRupees: Number(preview.totalRupees),
+    etaMinutes: Number(eta?.totalMinutes ?? 0),
+    expiresAt: String(preview.expiresAt),
+    requiresHighValueReconfirm: Boolean(preview.requiresHighValueReconfirm),
+    dietSnapshot: preview.dietSnapshot as Diet,
+    allergensSnapshot: (preview.allergensSnapshot as Allergen[]) ?? [],
+  };
+}
+
+function summarizeToolResult(
+  toolName: string,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  if (data.error) return { error: data.error };
+  if (toolName === 'search_restaurants') {
+    const results = Array.isArray(data.results) ? data.results : [];
+    return { total: data.total, returned: results.length };
+  }
+  if (toolName === 'get_menu') {
+    const dishes = Array.isArray(data.dishes) ? data.dishes : [];
+    const r = data.restaurant as { id?: string; name?: string } | undefined;
+    return { restaurantId: r?.id, restaurantName: r?.name, returnedDishes: dishes.length };
+  }
+  if (toolName === 'add_to_cart' || toolName === 'view_cart') {
+    const cart = data.cart as { itemCount?: number; totalRupees?: number; version?: number } | undefined;
+    return {
+      itemCount: cart?.itemCount ?? 0,
+      totalRupees: cart?.totalRupees ?? 0,
+      version: cart?.version ?? 1,
+    };
+  }
+  if (toolName === 'preview_order') {
+    const preview = data.preview as { totalRupees?: number; requiresHighValueReconfirm?: boolean } | undefined;
+    return {
+      totalRupees: preview?.totalRupees,
+      requiresHighValueReconfirm: preview?.requiresHighValueReconfirm,
+    };
+  }
+  if (toolName === 'track_order' || toolName === 'cancel_order') {
+    const order = data.order as { id?: string; status?: string } | undefined;
+    return { orderId: order?.id, status: order?.status };
+  }
+  return {};
+}
+
+function sanitizeJsonSchema(schema: Record<string, unknown>, stripKeys: string[] = []): Record<string, unknown> {
+  const cloned = JSON.parse(JSON.stringify(schema)) as Record<string, unknown>;
+  if (stripKeys.length > 0 && cloned.properties && typeof cloned.properties === 'object') {
+    const props = cloned.properties as Record<string, unknown>;
+    for (const key of stripKeys) {
+      delete props[key];
+    }
+    if (Array.isArray(cloned.required)) {
+      cloned.required = cloned.required.filter((k) => !stripKeys.includes(String(k)));
+    }
+  }
+  return cloned;
+}
+
+function formatConversationSummary(params: {
+  activeDiet: Diet;
+  activeAllergens: Allergen[];
+  activeBudgetPaise: number;
+  lastOrderId: string | null;
+}): string {
+  return `diet=${params.activeDiet}; allergens=[${params.activeAllergens.join(',')}]; budget=₹${paiseToRupees(params.activeBudgetPaise)}${params.lastOrderId ? `; lastOrderId=${params.lastOrderId}` : ''}`;
+}
+
+export function createAgentService(deps: AgentServiceDeps) {
+  const { env, prisma } = deps;
+  const now = () => (deps.clock ? deps.clock() : new Date());
+  const getProvider = deps.providerFactory ?? resolveLlmProvider;
+  const openMcp = deps.mcpClientFactory ?? connectMcpClient;
+  const mcpUrl = env.MCP_SERVER_URL ?? `http://localhost:${env.PORT}/mcp`;
+
+  // Per-user concurrency guard preventing overlapping chat turns in the same process.
+  const activeUserTurns = new Set<string>();
+
+  async function loadConversationOwned(userId: string, conversationId: string) {
+    const conv = await prisma.conversation.findFirst({
+      where: { id: conversationId, userId },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+          take: 100,
+        },
+      },
+    });
+    if (!conv) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Conversation not found.');
+    }
+    return conv;
+  }
+
+  return {
+    async listConversations(userId: string): Promise<ConversationSummaryDto[]> {
+      const rows = await prisma.conversation.findMany({
+        where: { userId },
+        orderBy: { updatedAt: 'desc' },
+        take: 30,
+      });
+      return rows.map(toConversationSummary);
+    },
+
+    async getConversation(userId: string, conversationId: string): Promise<ConversationDetailDto> {
+      const conv = await loadConversationOwned(userId, conversationId);
+      const messages: AgentMessageDto[] = conv.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        ...(m.toolCalls ? { toolTrace: m.toolCalls as unknown as ToolTraceDto[] } : {}),
+        createdAt: m.createdAt.toISOString(),
+      }));
+
+      return {
+        ...toConversationSummary(conv),
+        pendingPreview: conv.pendingPreviewJson
+          ? (conv.pendingPreviewJson as unknown as PendingPreviewSummaryDto)
+          : null,
+        messages,
+      };
+    },
+
+    async createConversation(userId: string, title?: string): Promise<ConversationSummaryDto> {
+      const created = await prisma.conversation.create({
+        data: {
+          userId,
+          title: title ?? 'New order chat',
+          confirmationState: 'IDLE',
+        },
+      });
+      return toConversationSummary(created);
+    },
+
+    /**
+     * Server-enforced deterministic confirmation state machine.
+     * NEVER trusts LLM-generated approval flags — runs strictly from a trusted
+     * UI button click or unambiguous subsequent user reply.
+     */
+    async handleConfirmationAction(params: {
+      userId: string;
+      conversationId: string;
+      action: 'confirm' | 'cancel';
+      bearerToken: string;
+      emit: SseEmit;
+    }): Promise<{ confirmationState: ConversationSummaryDto['confirmationState']; order?: OrderDto }> {
+      const { userId, conversationId, action, bearerToken, emit } = params;
+      const currentTime = now();
+
+      const conv = await prisma.conversation.findFirst({
+        where: { id: conversationId, userId },
+      });
+      if (!conv) {
+        throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Conversation not found.');
+      }
+
+      emit({
+        type: 'conversation',
+        conversationId: conv.id,
+        confirmationState: conv.confirmationState,
+      });
+
+      if (
+        conv.confirmationState !== 'AWAITING_CONFIRMATION' &&
+        conv.confirmationState !== 'AWAITING_HIGH_VALUE_CONFIRMATION'
+      ) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFIRMATION_STATE_INVALID,
+          `No pending order confirmation is waiting for approval (state: ${conv.confirmationState}).`,
+        );
+      }
+
+      if (action === 'cancel') {
+        const cancelled = await prisma.conversation.updateMany({
+          where: {
+            id: conv.id,
+            userId,
+            stateVersion: conv.stateVersion,
+            confirmationState: conv.confirmationState,
+          },
+          data: {
+            confirmationState: 'CANCELLED',
+            pendingConfirmationEnc: null,
+            pendingPreviewJson: undefined,
+            pendingCartVersion: null,
+            pendingAmountPaise: null,
+            pendingFingerprint: null,
+            pendingExpiresAt: null,
+            pendingRequiresHighValue: false,
+            stateVersion: { increment: 1 },
+          },
+        });
+        if (cancelled.count !== 1) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONCURRENT_MODIFICATION,
+            'Confirmation state changed concurrently. Please refresh.',
+          );
+        }
+
+        const reply =
+          'Order preview cancelled. Your cart is still intact so you can adjust items or start a new preview anytime.';
+        await prisma.message.create({
+          data: { conversationId: conv.id, role: 'assistant', content: reply },
+        });
+        emit({ type: 'text_delta', delta: reply });
+        emit({ type: 'done', confirmationState: 'CANCELLED' });
+        return { confirmationState: 'CANCELLED' };
+      }
+
+      // action === 'confirm'
+      if (!conv.pendingExpiresAt || conv.pendingExpiresAt.getTime() <= currentTime.getTime()) {
+        await prisma.conversation.updateMany({
+          where: { id: conv.id, userId, stateVersion: conv.stateVersion },
+          data: {
+            confirmationState: 'CART_READY',
+            pendingConfirmationEnc: null,
+            pendingExpiresAt: null,
+            pendingRequiresHighValue: false,
+            stateVersion: { increment: 1 },
+          },
+        });
+        throw new AppError(
+          400,
+          ERROR_CODES.CONFIRMATION_EXPIRED,
+          'Your order preview has expired. Please preview your cart again to get a fresh summary.',
+        );
+      }
+
+      const previewSummary = conv.pendingPreviewJson as unknown as PendingPreviewSummaryDto;
+
+      // High-value (> ₹2,000) orders require TWO DISTINCT user confirmations!
+      if (
+        conv.confirmationState === 'AWAITING_CONFIRMATION' &&
+        conv.pendingRequiresHighValue
+      ) {
+        const moved = await prisma.conversation.updateMany({
+          where: {
+            id: conv.id,
+            userId,
+            stateVersion: conv.stateVersion,
+            confirmationState: 'AWAITING_CONFIRMATION',
+          },
+          data: {
+            confirmationState: 'AWAITING_HIGH_VALUE_CONFIRMATION',
+            stateVersion: { increment: 1 },
+          },
+        });
+        if (moved.count !== 1) {
+          throw new AppError(
+            409,
+            ERROR_CODES.CONCURRENT_MODIFICATION,
+            'Confirmation state changed concurrently. Please retry.',
+          );
+        }
+
+        const warning = `⚠️ High-value order confirmation required: your total is ₹${previewSummary.totalRupees.toFixed(2)} (above ₹2,000). Please confirm a second time to place this simulated order, or cancel.`;
+        await prisma.message.create({
+          data: { conversationId: conv.id, role: 'assistant', content: warning },
+        });
+        emit({ type: 'high_value_confirmation_required', preview: previewSummary });
+        emit({ type: 'text_delta', delta: warning });
+        emit({ type: 'done', confirmationState: 'AWAITING_HIGH_VALUE_CONFIRMATION' });
+        return { confirmationState: 'AWAITING_HIGH_VALUE_CONFIRMATION' };
+      }
+
+      if (!conv.pendingConfirmationEnc) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONFIRMATION_INVALID,
+          'Pending confirmation token is unavailable. Please preview the order again.',
+        );
+      }
+
+      // Atomically lock conversation into PLACING_ORDER before touching MCP place_order.
+      const claimed = await prisma.conversation.updateMany({
+        where: {
+          id: conv.id,
+          userId,
+          stateVersion: conv.stateVersion,
+          confirmationState: conv.confirmationState,
+        },
+        data: {
+          confirmationState: 'PLACING_ORDER',
+          stateVersion: { increment: 1 },
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new AppError(
+          409,
+          ERROR_CODES.CONCURRENT_MODIFICATION,
+          'This order confirmation is already being processed.',
+        );
+      }
+
+      const stage1Token = decryptSecret(conv.pendingConfirmationEnc, env.JWT_SECRET);
+      const traces: ToolTraceDto[] = [];
+      let mcp: McpSessionClient | null = null;
+
+      try {
+        mcp = await openMcp({ mcpUrl, bearerToken });
+        let finalToken = stage1Token;
+
+        if (conv.pendingRequiresHighValue) {
+          const t0 = Date.now();
+          emit({
+            type: 'tool_started',
+            toolName: 'preview_order',
+            label: 'Completing high-value confirmation step…',
+          });
+          const stage2Res = await mcp.callTool('preview_order', {
+            reconfirmConfirmationId: stage1Token,
+          });
+          const dur = Date.now() - t0;
+          if (stage2Res.isError) {
+            const errObj = (stage2Res.data.error as { code?: string; message?: string }) ?? {};
+            traces.push({
+              toolName: 'preview_order',
+              label: 'High-value reconfirmation',
+              success: false,
+              durationMs: dur,
+              errorCode: errObj.code,
+            });
+            emit({
+              type: 'tool_completed',
+              toolName: 'preview_order',
+              label: 'High-value reconfirmation failed',
+              success: false,
+              durationMs: dur,
+              errorCode: errObj.code,
+            });
+            throw new AppError(
+              409,
+              (errObj.code as AppError['code']) ?? ERROR_CODES.CONFIRMATION_MISMATCH,
+              errObj.message ?? 'High-value reconfirmation failed. Please preview again.',
+            );
+          }
+          const stage2Preview = stage2Res.data.preview as { confirmationId: string };
+          finalToken = stage2Preview.confirmationId;
+          traces.push({
+            toolName: 'preview_order',
+            label: 'High-value reconfirmation',
+            success: true,
+            durationMs: dur,
+          });
+          emit({
+            type: 'tool_completed',
+            toolName: 'preview_order',
+            label: 'High-value confirmation verified',
+            success: true,
+            durationMs: dur,
+          });
+        }
+
+        const placeStart = Date.now();
+        emit({
+          type: 'tool_started',
+          toolName: 'place_order',
+          label: TOOL_LABELS.place_order ?? 'Placing order…',
+        });
+        const placedRes = await mcp.callTool('place_order', {
+          confirmationId: finalToken,
+        });
+        const placeDur = Date.now() - placeStart;
+
+        if (placedRes.isError) {
+          const errObj = (placedRes.data.error as { code?: string; message?: string }) ?? {};
+          traces.push({
+            toolName: 'place_order',
+            label: TOOL_LABELS.place_order ?? 'Placing order',
+            success: false,
+            durationMs: placeDur,
+            errorCode: errObj.code,
+          });
+          emit({
+            type: 'tool_completed',
+            toolName: 'place_order',
+            label: 'Order placement failed',
+            success: false,
+            durationMs: placeDur,
+            errorCode: errObj.code,
+          });
+          throw new AppError(
+            409,
+            (errObj.code as AppError['code']) ?? ERROR_CODES.CONFIRMATION_MISMATCH,
+            errObj.message ?? 'Could not place order. Please preview your cart again.',
+          );
+        }
+
+        const order = placedRes.data.order as OrderDto;
+        traces.push({
+          toolName: 'place_order',
+          label: TOOL_LABELS.place_order ?? 'Placing order',
+          success: true,
+          durationMs: placeDur,
+        });
+        emit({
+          type: 'tool_completed',
+          toolName: 'place_order',
+          label: 'Order placed',
+          success: true,
+          durationMs: placeDur,
+          summary: { orderId: order.id, status: order.status },
+        });
+        emit({ type: 'order_placed', order });
+
+        await prisma.conversation.update({
+          where: { id: conv.id },
+          data: {
+            confirmationState: 'ORDER_PLACED',
+            lastOrderId: order.id,
+            pendingConfirmationEnc: null,
+            pendingCartVersion: null,
+            pendingAmountPaise: null,
+            pendingFingerprint: null,
+            pendingExpiresAt: null,
+            pendingRequiresHighValue: false,
+            stateVersion: { increment: 1 },
+          },
+        });
+
+        const msg = `Your simulated order **${order.id}** has been placed! Total: ₹${order.totalRupees.toFixed(2)}, status: **${order.status}**, simulated ETA: ~${order.etaMinutes} min. No real payment or delivery occurred.`;
+        await prisma.message.create({
+          data: {
+            conversationId: conv.id,
+            role: 'assistant',
+            content: msg,
+            toolCalls: traces as unknown as object,
+          },
+        });
+
+        emit({ type: 'text_delta', delta: msg });
+        emit({ type: 'done', confirmationState: 'ORDER_PLACED' });
+        return { confirmationState: 'ORDER_PLACED', order };
+      } catch (err) {
+        await prisma.conversation.update({
+          where: { id: conv.id },
+          data: {
+            confirmationState: 'CART_READY',
+            pendingConfirmationEnc: null,
+            pendingCartVersion: null,
+            pendingAmountPaise: null,
+            pendingFingerprint: null,
+            pendingExpiresAt: null,
+            pendingRequiresHighValue: false,
+            stateVersion: { increment: 1 },
+          },
+        });
+        const message =
+          err instanceof AppError
+            ? err.message
+            : 'Unable to place the order right now. Your cart has not been cleared—please check your cart or retry preview.';
+        const code = err instanceof AppError ? err.code : ERROR_CODES.INTERNAL_ERROR;
+        await prisma.message.create({
+          data: {
+            conversationId: conv.id,
+            role: 'assistant',
+            content: message,
+            ...(traces.length > 0 ? { toolCalls: traces as unknown as object } : {}),
+          },
+        });
+        emit({ type: 'error', code, message, recoverable: true });
+        emit({ type: 'text_delta', delta: message });
+        emit({ type: 'done', confirmationState: 'CART_READY' });
+        return { confirmationState: 'CART_READY' };
+      } finally {
+        await mcp?.close();
+      }
+    },
+
+    /**
+     * Runs one bounded streaming chat turn connected to the real /mcp server.
+     */
+    async runChatTurn(params: {
+      userId: string;
+      bearerToken: string;
+      conversationId?: string;
+      message: string;
+      emit: SseEmit;
+      abortSignal?: AbortSignal;
+    }): Promise<void> {
+      const { userId, bearerToken, message, emit } = params;
+
+      if (activeUserTurns.has(userId)) {
+        throw new AppError(
+          429,
+          ERROR_CODES.CONCURRENT_CHAT_TURN,
+          'Another chat request is already running for your account. Please wait for it to finish.',
+        );
+      }
+
+      activeUserTurns.add(userId);
+      const startedAt = Date.now();
+
+      try {
+        const profile = await prisma.profile.findUnique({ where: { userId } });
+        if (!profile) {
+          throw new AppError(404, ERROR_CODES.NOT_FOUND, 'User profile not found.');
+        }
+
+        let conv = params.conversationId
+          ? await loadConversationOwned(userId, params.conversationId)
+          : await prisma.conversation.create({
+              data: {
+                userId,
+                title: message.slice(0, 60),
+                confirmationState: 'IDLE',
+              },
+              include: { messages: true },
+            });
+
+        // Persist user message immediately.
+        await prisma.message.create({
+          data: { conversationId: conv.id, role: 'user', content: message },
+        });
+
+        emit({
+          type: 'conversation',
+          conversationId: conv.id,
+          confirmationState: conv.confirmationState,
+        });
+
+        // Deterministic confirmation gate: handle unambiguous "yes, confirm" / "no, cancel"
+        // WITHOUT calling the LLM (saves tokens and eliminates model bypass risk!).
+        if (
+          conv.confirmationState === 'AWAITING_CONFIRMATION' ||
+          conv.confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION'
+        ) {
+          const replyClass = classifyUserConfirmationReply(message);
+          if (replyClass === 'confirm' || replyClass === 'cancel') {
+            await this.handleConfirmationAction({
+              userId,
+              conversationId: conv.id,
+              action: replyClass,
+              bearerToken,
+              emit,
+            });
+            return;
+          }
+        }
+
+        // Extract and persist stricter turn-level restrictions.
+        const extracted = extractConstraintsFromMessage(message);
+        const merged = mergeConversationConstraints({
+          profileDiet: profile.diet as Diet,
+          profileAllergens: profile.allergens,
+          profileBudgetPaise: profile.defaultBudgetPaise,
+          convDiet: (conv.activeDiet as Diet | null) ?? null,
+          convAllergens: conv.activeAllergens,
+          convBudgetPaise: conv.activeBudgetPaise,
+          extracted,
+        });
+
+        conv = await prisma.conversation.update({
+          where: { id: conv.id },
+          data: {
+            activeDiet: merged.effectiveDiet,
+            activeAllergens: merged.effectiveAllergens,
+            activeBudgetPaise: merged.effectiveBudgetPaise,
+            summary: formatConversationSummary({
+              activeDiet: merged.effectiveDiet,
+              activeAllergens: merged.effectiveAllergens,
+              activeBudgetPaise: merged.effectiveBudgetPaise,
+              lastOrderId: conv.lastOrderId,
+            }),
+          },
+          include: {
+            messages: { orderBy: { createdAt: 'asc' }, take: 100 },
+          },
+        });
+
+        if (merged.requestedHigherBudgetRupees !== null) {
+          emit({
+            type: 'budget_authorization_required',
+            requestedBudgetRupees: merged.requestedHigherBudgetRupees,
+            currentBudgetRupees: paiseToRupees(profile.defaultBudgetPaise),
+          });
+        }
+
+        const provider = getProvider(env);
+        const mcp = await openMcp({ mcpUrl, bearerToken });
+
+        try {
+          const discoveredTools = await mcp.listTools();
+          const toolTraces: ToolTraceDto[] = [];
+          const seenDishSafety = new Map<string, DishSafetyFields>();
+          const seenCalls = new Set<string>();
+          let toolCallCount = 0;
+          let previewCaptured = false;
+          let nextConfirmationState: ConfirmationState = conv.confirmationState;
+
+          const rememberDishesFromResult = (toolName: string, data: Record<string, unknown>) => {
+            if (toolName === 'get_menu' && Array.isArray(data.dishes)) {
+              for (const d of data.dishes as DishSafetyFields[]) {
+                seenDishSafety.set(d.id, d);
+              }
+            }
+            if (toolName === 'search_restaurants' && Array.isArray(data.results)) {
+              for (const r of data.results as Array<{ matchingDishes?: DishSafetyFields[] }>) {
+                for (const d of r.matchingDishes ?? []) {
+                  seenDishSafety.set(d.id, d);
+                }
+              }
+            }
+          };
+
+          const aiTools: ToolSet = {};
+
+          for (const mcpTool of discoveredTools) {
+            // HARD GATE: `place_order` is NEVER exposed directly to the LLM.
+            // Only our server-side confirmation state machine invokes it after explicit user consent.
+            if (mcpTool.name === 'place_order') {
+              continue;
+            }
+
+            const safeSchema =
+              mcpTool.name === 'preview_order'
+                ? sanitizeJsonSchema(mcpTool.inputSchema, ['reconfirmConfirmationId'])
+                : sanitizeJsonSchema(mcpTool.inputSchema);
+
+            aiTools[mcpTool.name] = tool({
+              description: mcpTool.description,
+              inputSchema: jsonSchema(safeSchema as Parameters<typeof jsonSchema>[0]),
+              execute: async (rawInput: unknown) => {
+                const args = { ...((rawInput as Record<string, unknown>) ?? {}) };
+
+                // Prevent any mutation or preview after preview_order already ran this turn.
+                if (previewCaptured && (mcpTool.name === 'preview_order' || mcpTool.name === 'add_to_cart')) {
+                  return {
+                    error: {
+                      code: ERROR_CODES.CONFIRMATION_STATE_INVALID,
+                      message:
+                        'An order preview is already waiting for explicit user approval. Stop and ask the user to confirm or cancel.',
+                    },
+                  };
+                }
+
+                toolCallCount += 1;
+                if (toolCallCount > env.AGENT_MAX_TOOL_CALLS) {
+                  return {
+                    error: {
+                      code: ERROR_CODES.AGENT_LOOP_LIMIT,
+                      message: 'Maximum tool calls reached for this turn. Summarize findings clearly.',
+                    },
+                  };
+                }
+
+                // Always enforce active stricter conversation constraints (diet, allergens, budget).
+                if (mcpTool.name === 'search_restaurants' || mcpTool.name === 'get_menu') {
+                  args.diet = merged.effectiveDiet;
+                  args.excludeAllergens = merged.effectiveAllergens;
+                }
+                if (
+                  mcpTool.name === 'add_to_cart' ||
+                  mcpTool.name === 'view_cart' ||
+                  mcpTool.name === 'preview_order'
+                ) {
+                  const maxAllowedRupees = Math.floor(merged.effectiveBudgetPaise / 100);
+                  if (args.budgetRupees === undefined || Number(args.budgetRupees) > maxAllowedRupees) {
+                    args.budgetRupees = maxAllowedRupees;
+                  }
+                }
+                // Strip any model attempt to pass Stage 2 reconfirmation token.
+                if (mcpTool.name === 'preview_order') {
+                  delete args.reconfirmConfirmationId;
+                }
+
+                const callKey = `${mcpTool.name}:${JSON.stringify(args)}`;
+                if (seenCalls.has(callKey)) {
+                  return {
+                    error: {
+                      code: ERROR_CODES.AGENT_LOOP_LIMIT,
+                      message: 'Duplicate identical tool call skipped. Use the previous result.',
+                    },
+                  };
+                }
+                seenCalls.add(callKey);
+
+                // Extra turn-level allergen/diet guard on add_to_cart for chat-only restrictions.
+                if (
+                  mcpTool.name === 'add_to_cart' &&
+                  (args.action === undefined || args.action === 'add' || args.action === 'replace') &&
+                  typeof args.dishId === 'string'
+                ) {
+                  const cachedDish = seenDishSafety.get(args.dishId);
+                  if (cachedDish) {
+                    try {
+                      assertDietCompatible(cachedDish, merged.effectiveDiet);
+                      assertAllergenSafe(cachedDish, merged.effectiveAllergens);
+                    } catch (safetyErr) {
+                      const appErr = safetyErr as AppError;
+                      return { error: { code: appErr.code, message: appErr.message } };
+                    }
+                  }
+                }
+
+                const label = TOOL_LABELS[mcpTool.name] ?? `Running ${mcpTool.name}…`;
+                emit({ type: 'tool_started', toolName: mcpTool.name, label });
+                const t0 = Date.now();
+                const outcome = await mcp.callTool(mcpTool.name, args);
+                const durationMs = Date.now() - t0;
+
+                const errObj = outcome.isError
+                  ? ((outcome.data.error as { code?: string }) ?? {})
+                  : undefined;
+
+                toolTraces.push({
+                  toolName: mcpTool.name,
+                  label,
+                  success: !outcome.isError,
+                  durationMs,
+                  ...(errObj?.code ? { errorCode: errObj.code } : {}),
+                });
+
+                emit({
+                  type: 'tool_completed',
+                  toolName: mcpTool.name,
+                  label,
+                  success: !outcome.isError,
+                  durationMs,
+                  ...(errObj?.code ? { errorCode: errObj.code } : {}),
+                  summary: summarizeToolResult(mcpTool.name, outcome.data),
+                });
+
+                if (!outcome.isError) {
+                  rememberDishesFromResult(mcpTool.name, outcome.data);
+
+                  if (mcpTool.name === 'add_to_cart' || mcpTool.name === 'view_cart') {
+                    const cart = outcome.data.cart as CartDto | undefined;
+                    if (cart) {
+                      emit({ type: 'cart_updated', cart });
+                      if (mcpTool.name === 'add_to_cart') {
+                        // Invalidate any stale pending preview whenever the cart changes!
+                        nextConfirmationState = cart.items.length > 0 ? 'CART_READY' : 'IDLE';
+                        await prisma.conversation.update({
+                          where: { id: conv.id },
+                          data: {
+                            confirmationState: nextConfirmationState,
+                            pendingConfirmationEnc: null,
+                            pendingCartVersion: null,
+                            pendingAmountPaise: null,
+                            pendingFingerprint: null,
+                            pendingExpiresAt: null,
+                            pendingRequiresHighValue: false,
+                            stateVersion: { increment: 1 },
+                          },
+                        });
+                      }
+                    }
+                  }
+
+                  if (mcpTool.name === 'preview_order') {
+                    const rawPreview = outcome.data.preview as Record<string, unknown> | undefined;
+                    const rawToken =
+                      rawPreview && typeof rawPreview.confirmationId === 'string'
+                        ? rawPreview.confirmationId
+                        : null;
+                    if (rawPreview && rawToken) {
+                      previewCaptured = true;
+                      const summary = buildPendingPreviewSummary(rawPreview);
+                      nextConfirmationState = 'AWAITING_CONFIRMATION';
+                      await prisma.conversation.update({
+                        where: { id: conv.id },
+                        data: {
+                          confirmationState: 'AWAITING_CONFIRMATION',
+                          pendingConfirmationEnc: encryptSecret(rawToken, env.JWT_SECRET),
+                          pendingPreviewJson: summary as unknown as object,
+                          pendingCartVersion: summary.cartVersion,
+                          pendingAmountPaise: summary.totalPaise,
+                          pendingExpiresAt: new Date(summary.expiresAt),
+                          pendingRequiresHighValue: summary.requiresHighValueReconfirm,
+                          stateVersion: { increment: 1 },
+                        },
+                      });
+                      emit({ type: 'order_preview', preview: summary });
+                      emit({ type: 'confirmation_required', preview: summary });
+                    }
+                  }
+                }
+
+                return compactToolResultForModel(mcpTool.name, outcome.data);
+              },
+            });
+          }
+
+          // Bounded conversation history to minimize free-tier tokens.
+          const recentHistory: ModelMessage[] = conv.messages
+            .slice(-MAX_HISTORY_MESSAGES)
+            .filter((m) => m.role === 'user' || m.role === 'assistant')
+            .map((m) => ({
+              role: m.role as 'user' | 'assistant',
+              content: m.content,
+            }));
+
+          const systemPrompt = buildGenieSystemPrompt({
+            city: profile.city,
+            diet: merged.effectiveDiet,
+            allergens: merged.effectiveAllergens,
+            authorizedBudgetRupees: paiseToRupees(profile.defaultBudgetPaise),
+            activeBudgetRupees: paiseToRupees(merged.effectiveBudgetPaise),
+            confirmationState: nextConfirmationState,
+            summary: conv.summary,
+          });
+
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), env.AGENT_TIMEOUT_MS);
+          const onExternalAbort = () => controller.abort();
+          params.abortSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+          let fullText = '';
+          let usageSummary: {
+            promptTokens: number;
+            completionTokens: number;
+            totalTokens: number;
+          } | null = null;
+
+          try {
+            const result = streamText({
+              model: provider.model,
+              system: systemPrompt,
+              messages: recentHistory,
+              tools: aiTools,
+              stopWhen: stepCountIs(env.AGENT_MAX_STEPS),
+              abortSignal: controller.signal,
+            });
+
+            for await (const delta of result.textStream) {
+              fullText += delta;
+              emit({ type: 'text_delta', delta });
+            }
+
+            try {
+              const u = await result.totalUsage;
+              usageSummary = {
+                promptTokens: u.inputTokens ?? 0,
+                completionTokens: u.outputTokens ?? 0,
+                totalTokens: u.totalTokens ?? (u.inputTokens ?? 0) + (u.outputTokens ?? 0),
+              };
+            } catch {
+              usageSummary = null;
+            }
+          } finally {
+            clearTimeout(timer);
+            params.abortSignal?.removeEventListener('abort', onExternalAbort);
+          }
+
+          if (!fullText.trim()) {
+            fullText = previewCaptured
+              ? 'I prepared your order preview above. Please review and click Confirm (or reply "yes, confirm") to place this simulated order.'
+              : 'I checked your request, please let me know how you would like to proceed.';
+            emit({ type: 'text_delta', delta: fullText });
+          }
+
+          await prisma.message.create({
+            data: {
+              conversationId: conv.id,
+              role: 'assistant',
+              content: fullText,
+              ...(toolTraces.length > 0 ? { toolCalls: toolTraces as unknown as object } : {}),
+            },
+          });
+
+          emit({
+            type: 'done',
+            confirmationState: nextConfirmationState,
+            usage: {
+              provider: provider.providerName,
+              model: provider.modelName,
+              promptTokens: usageSummary?.promptTokens ?? 0,
+              completionTokens: usageSummary?.completionTokens ?? 0,
+              totalTokens: usageSummary?.totalTokens ?? 0,
+              latencyMs: Date.now() - startedAt,
+              estimatedCostUsd: null,
+              billingNote: provider.billingNote,
+            },
+          });
+        } catch (err) {
+          const classified = classifyLlmError(err);
+          logger.error('Agent turn error', {
+            userId,
+            conversationId: conv.id,
+            code: classified.code,
+          });
+          emit({
+            type: 'error',
+            code: classified.code,
+            message: classified.message,
+            recoverable: true,
+          });
+          emit({ type: 'done', confirmationState: conv.confirmationState });
+        } finally {
+          await mcp.close();
+        }
+      } finally {
+        activeUserTurns.delete(userId);
+      }
+    },
+  };
+}

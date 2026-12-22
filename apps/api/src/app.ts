@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { HealthResponseDto } from '@twiggy/shared';
 import express, { type Express } from 'express';
+import { createAgentRouter } from './agent/routes.js';
 import { createAuthRouter } from './auth/routes.js';
 import { createCommerceRouter } from './commerce/routes.js';
 import type { AppEnv } from './config/env.js';
@@ -62,6 +63,7 @@ export function createApp({ env, prisma, clock }: CreateAppOptions): Express {
 
   app.use('/api', createAuthRouter(env, prisma));
   app.use('/api', createCommerceRouter(env, prisma, { clock }));
+  app.use('/api', createAgentRouter(env, prisma, { clock }));
   app.use('/mcp', createMcpRouter(env, prisma, { clock }));
 
   app.use(notFoundHandler);
