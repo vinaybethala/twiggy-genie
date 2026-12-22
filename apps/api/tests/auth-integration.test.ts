@@ -40,6 +40,11 @@ describe.skipIf(!testDatabaseUrl)('auth, profile, isolation, and eval/token inte
       SIM_PREPARING_AFTER_SECONDS: 45,
       SIM_OUT_FOR_DELIVERY_AFTER_SECONDS: 120,
       SIM_DELIVERED_AFTER_SECONDS: 240,
+      LLM_PROVIDER: 'gemini',
+      GEMINI_MODEL: 'gemini-3.5-flash-lite',
+      AGENT_MAX_STEPS: 6,
+      AGENT_MAX_TOOL_CALLS: 10,
+      AGENT_TIMEOUT_MS: 45_000,
     };
 
     app = createApp({ env, prisma });
