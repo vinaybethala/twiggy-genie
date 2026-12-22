@@ -12,7 +12,8 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { ApiClientError, apiClient, setStoredToken } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { ApiClientError, apiClient } from '@/lib/api';
 
 const DIET_LABELS: Record<Diet, string> = {
   veg: 'Vegetarian',
@@ -33,6 +34,7 @@ const ALLERGEN_LABELS: Record<Allergen, string> = {
 
 export default function SignupPage() {
   const router = useRouter();
+  const { setSession } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -79,9 +81,8 @@ export default function SignupPage() {
         allergens,
         budget: parsedBudget,
       });
-      setStoredToken(response.token);
+      setSession(response.token, response.user);
       router.push('/genie');
-      router.refresh();
     } catch (err) {
       setError(
         err instanceof ApiClientError

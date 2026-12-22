@@ -24,6 +24,7 @@ import {
 import { AppError } from '../middleware/error.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
+  classifyDeterministicAction,
   classifyUserConfirmationReply,
   compactToolResultForModel,
   extractConstraintsFromMessage,
@@ -457,6 +458,8 @@ export function createAgentService(deps: AgentServiceDeps) {
       try {
         mcp = await openMcp({ mcpUrl, bearerToken });
         let finalToken = stage1Token;
+        const activeBudgetRupees =
+          conv.activeBudgetPaise !== null ? Math.floor(conv.activeBudgetPaise / 100) : undefined;
 
         if (conv.pendingRequiresHighValue) {
           const t0 = Date.now();
@@ -467,6 +470,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           });
           const stage2Res = await mcp.callTool('preview_order', {
             reconfirmConfirmationId: stage1Token,
+            ...(activeBudgetRupees !== undefined ? { budgetRupees: activeBudgetRupees } : {}),
           });
           const dur = Date.now() - t0;
           if (stage2Res.isError) {
@@ -517,6 +521,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         });
         const placedRes = await mcp.callTool('place_order', {
           confirmationId: finalToken,
+          ...(activeBudgetRupees !== undefined ? { budgetRupees: activeBudgetRupees } : {}),
         });
         const placeDur = Date.now() - placeStart;
 
@@ -620,6 +625,204 @@ export function createAgentService(deps: AgentServiceDeps) {
         emit({ type: 'text_delta', delta: message });
         emit({ type: 'done', confirmationState: 'CART_READY' });
         return { confirmationState: 'CART_READY' };
+      } finally {
+        await mcp?.close();
+      }
+    },
+
+    /**
+     * Deterministic zero-LLM order preview using the real /mcp `preview_order` tool.
+     * Targets exactly 1 MCP tool call and 0 LLM tokens while enforcing the exact same
+     * conversation budget, diet, allergen, and confirmation state machine rules.
+     */
+    async runDeterministicPreview(params: {
+      userId: string;
+      conversationId: string;
+      bearerToken: string;
+      emit: SseEmit;
+    }): Promise<void> {
+      const { userId, conversationId, bearerToken, emit } = params;
+      const startedAt = Date.now();
+
+      const profile = await prisma.profile.findUnique({ where: { userId } });
+      if (!profile) {
+        throw new AppError(404, ERROR_CODES.NOT_FOUND, 'User profile not found.');
+      }
+
+      const conv = await prisma.conversation.findFirst({
+        where: { id: conversationId, userId },
+      });
+      if (!conv) {
+        throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Conversation not found.');
+      }
+
+      emit({
+        type: 'conversation',
+        conversationId: conv.id,
+        confirmationState: conv.confirmationState,
+        stateVersion: conv.stateVersion,
+      });
+
+      const effectiveBudgetPaise =
+        conv.activeBudgetPaise !== null
+          ? Math.min(profile.defaultBudgetPaise, conv.activeBudgetPaise)
+          : profile.defaultBudgetPaise;
+      const maxAllowedRupees = Math.floor(effectiveBudgetPaise / 100);
+
+      let mcp: McpSessionClient | null = null;
+      const toolTraces: ToolTraceDto[] = [];
+
+      try {
+        mcp = await openMcp({ mcpUrl, bearerToken });
+        const label = TOOL_LABELS.preview_order ?? 'Preparing order preview…';
+        emit({ type: 'tool_started', toolName: 'preview_order', label });
+        const t0 = Date.now();
+        const outcome = await mcp.callTool('preview_order', { budgetRupees: maxAllowedRupees });
+        const durationMs = Date.now() - t0;
+
+        if (outcome.isError) {
+          const errObj = (outcome.data.error as { code?: string; message?: string }) ?? {};
+          const errCode = errObj.code ?? ERROR_CODES.INTERNAL_ERROR;
+          const errMsg =
+            errObj.message ?? 'Unable to prepare your order preview. Please check your cart.';
+          toolTraces.push({
+            toolName: 'preview_order',
+            label,
+            success: false,
+            durationMs,
+            errorCode: errCode,
+          });
+          emit({
+            type: 'tool_completed',
+            toolName: 'preview_order',
+            label: 'Preview could not be created',
+            success: false,
+            durationMs,
+            errorCode: errCode,
+          });
+
+          const friendly =
+            errCode === ERROR_CODES.BUDGET_EXCEEDED
+              ? `Your current cart exceeds your active budget of **₹${maxAllowedRupees}**. Remove or adjust items in your cart, or update your authorized budget in Preferences before placing the order.`
+              : errMsg;
+          await prisma.message.create({
+            data: {
+              conversationId: conv.id,
+              role: 'assistant',
+              content: friendly,
+              toolCalls: toolTraces as unknown as object,
+            },
+          });
+          emit({ type: 'error', code: errCode, message: errMsg, recoverable: true });
+          emit({ type: 'text_delta', delta: friendly });
+          emit({
+            type: 'done',
+            confirmationState: conv.confirmationState,
+            stateVersion: conv.stateVersion,
+            usage: {
+              provider: 'deterministic',
+              model: 'mcp-direct',
+              promptTokens: 0,
+              completionTokens: 0,
+              totalTokens: 0,
+              latencyMs: Date.now() - startedAt,
+              estimatedCostUsd: 0,
+              billingNote: 'Deterministic MCP call — 0 LLM tokens used',
+            },
+          });
+          return;
+        }
+
+        const rawPreview = outcome.data.preview as Record<string, unknown> | undefined;
+        const rawToken =
+          rawPreview && typeof rawPreview.confirmationId === 'string'
+            ? rawPreview.confirmationId
+            : null;
+        if (!rawPreview || !rawToken) {
+          throw new AppError(
+            500,
+            ERROR_CODES.INTERNAL_ERROR,
+            'Order preview did not return a valid confirmation summary.',
+          );
+        }
+
+        const summary = buildPendingPreviewSummary(rawPreview);
+        const updatedConv = await prisma.conversation.update({
+          where: { id: conv.id },
+          data: {
+            confirmationState: 'AWAITING_CONFIRMATION',
+            pendingConfirmationEnc: encryptSecret(rawToken, env.JWT_SECRET),
+            pendingPreviewJson: summary as unknown as object,
+            pendingCartVersion: summary.cartVersion,
+            pendingAmountPaise: summary.totalPaise,
+            pendingExpiresAt: new Date(summary.expiresAt),
+            pendingRequiresHighValue: summary.requiresHighValueReconfirm,
+            stateVersion: { increment: 1 },
+          },
+          select: { stateVersion: true },
+        });
+
+        toolTraces.push({
+          toolName: 'preview_order',
+          label,
+          success: true,
+          durationMs,
+        });
+        emit({
+          type: 'tool_completed',
+          toolName: 'preview_order',
+          label: 'Order preview ready',
+          success: true,
+          durationMs,
+          summary: {
+            totalRupees: summary.totalRupees,
+            requiresHighValueReconfirm: summary.requiresHighValueReconfirm,
+          },
+        });
+        emit({
+          type: 'order_preview',
+          preview: summary,
+          stateVersion: updatedConv.stateVersion,
+        });
+        emit({
+          type: 'confirmation_required',
+          preview: summary,
+          stateVersion: updatedConv.stateVersion,
+        });
+
+        const itemLines = summary.items
+          .map((item) => `- ${item.quantity}× **${item.name}** — ₹${item.lineTotalRupees.toFixed(0)}`)
+          .join('\n');
+        const highValueNote = summary.requiresHighValueReconfirm
+          ? '\n\nBecause this total exceeds ₹2,000, a second explicit confirmation will be requested after your first approval.'
+          : '';
+        const text = `Your simulated order preview from **${summary.restaurant.name}** is ready:\n${itemLines}\n\nTotal: **₹${summary.totalRupees.toFixed(2)}** (active budget: ₹${maxAllowedRupees}) · Simulated ETA: **~${summary.etaMinutes} min**.${highValueNote}\n\nPlease review the summary and click **Confirm Order** (or reply "yes, confirm") to proceed, or **Cancel**.`;
+
+        await prisma.message.create({
+          data: {
+            conversationId: conv.id,
+            role: 'assistant',
+            content: text,
+            toolCalls: toolTraces as unknown as object,
+          },
+        });
+
+        emit({ type: 'text_delta', delta: text });
+        emit({
+          type: 'done',
+          confirmationState: 'AWAITING_CONFIRMATION',
+          stateVersion: updatedConv.stateVersion,
+          usage: {
+            provider: 'deterministic',
+            model: 'mcp-direct',
+            promptTokens: 0,
+            completionTokens: 0,
+            totalTokens: 0,
+            latencyMs: Date.now() - startedAt,
+            estimatedCostUsd: 0,
+            billingNote: 'Deterministic MCP call — 0 LLM tokens used',
+          },
+        });
       } finally {
         await mcp?.close();
       }
@@ -733,6 +936,154 @@ export function createAgentService(deps: AgentServiceDeps) {
             requestedBudgetRupees: merged.requestedHigherBudgetRupees,
             currentBudgetRupees: paiseToRupees(profile.defaultBudgetPaise),
           });
+        }
+
+        // Fast deterministic zero-LLM routes for unambiguous actions.
+        const deterministicAction = classifyDeterministicAction(message);
+        if (deterministicAction === 'preview') {
+          await this.runDeterministicPreview({
+            userId,
+            conversationId: conv.id,
+            bearerToken,
+            emit,
+          });
+          return;
+        }
+
+        if (deterministicAction === 'view_cart') {
+          const mcpDirect = await openMcp({ mcpUrl, bearerToken });
+          try {
+            const label = TOOL_LABELS.view_cart ?? 'Checking your cart…';
+            emit({ type: 'tool_started', toolName: 'view_cart', label });
+            const t0 = Date.now();
+            const maxAllowedRupees = Math.floor(merged.effectiveBudgetPaise / 100);
+            const outcome = await mcpDirect.callTool('view_cart', { budgetRupees: maxAllowedRupees });
+            const durationMs = Date.now() - t0;
+            const errObj = outcome.isError
+              ? ((outcome.data.error as { code?: string; message?: string }) ?? {})
+              : undefined;
+            const trace: ToolTraceDto = {
+              toolName: 'view_cart',
+              label,
+              success: !outcome.isError,
+              durationMs,
+              ...(errObj?.code ? { errorCode: errObj.code } : {}),
+            };
+            emit({
+              type: 'tool_completed',
+              toolName: 'view_cart',
+              label: outcome.isError ? 'Could not read cart' : 'Cart loaded',
+              success: !outcome.isError,
+              durationMs,
+              ...(errObj?.code ? { errorCode: errObj.code } : {}),
+            });
+            let reply = 'Unable to load your cart right now.';
+            if (!outcome.isError && outcome.data.cart) {
+              const cart = outcome.data.cart as CartDto;
+              emit({ type: 'cart_updated', cart });
+              if (cart.items.length === 0) {
+                reply = `Your cart is currently empty. Active budget: **₹${maxAllowedRupees}**. Tell me what you'd like to eat!`;
+              } else {
+                const lines = cart.items
+                  .map((i) => `- ${i.quantity}× **${i.name}** — ₹${i.lineTotalRupees.toFixed(0)}`)
+                  .join('\n');
+                const conflictNote =
+                  cart.totalPaise > merged.effectiveBudgetPaise
+                    ? `\n\nYour cart total (**₹${cart.totalRupees.toFixed(2)}**) exceeds your active budget (**₹${maxAllowedRupees}**). Please remove or reduce items before previewing.`
+                    : '';
+                reply = `Here is your cart from **${cart.restaurant?.name ?? 'your restaurant'}**:\n${lines}\n\nTotal: **₹${cart.totalRupees.toFixed(2)}** / ₹${maxAllowedRupees} budget${cart.eta ? ` · Simulated ETA: **~${cart.eta.totalMinutes} min**` : ''}.${conflictNote}`;
+              }
+            }
+            await prisma.message.create({
+              data: {
+                conversationId: conv.id,
+                role: 'assistant',
+                content: reply,
+                toolCalls: [trace] as unknown as object,
+              },
+            });
+            emit({ type: 'text_delta', delta: reply });
+            emit({
+              type: 'done',
+              confirmationState: conv.confirmationState,
+              stateVersion: conv.stateVersion,
+              usage: {
+                provider: 'deterministic',
+                model: 'mcp-direct',
+                promptTokens: 0,
+                completionTokens: 0,
+                totalTokens: 0,
+                latencyMs: Date.now() - startedAt,
+                estimatedCostUsd: 0,
+                billingNote: 'Deterministic MCP call — 0 LLM tokens used',
+              },
+            });
+            return;
+          } finally {
+            await mcpDirect.close();
+          }
+        }
+
+        if (deterministicAction === 'track_order' && conv.lastOrderId) {
+          const mcpDirect = await openMcp({ mcpUrl, bearerToken });
+          try {
+            const label = TOOL_LABELS.track_order ?? 'Tracking your order…';
+            emit({ type: 'tool_started', toolName: 'track_order', label });
+            const t0 = Date.now();
+            const outcome = await mcpDirect.callTool('track_order', { orderId: conv.lastOrderId });
+            const durationMs = Date.now() - t0;
+            const errObj = outcome.isError
+              ? ((outcome.data.error as { code?: string; message?: string }) ?? {})
+              : undefined;
+            const trace: ToolTraceDto = {
+              toolName: 'track_order',
+              label,
+              success: !outcome.isError,
+              durationMs,
+              ...(errObj?.code ? { errorCode: errObj.code } : {}),
+            };
+            emit({
+              type: 'tool_completed',
+              toolName: 'track_order',
+              label: outcome.isError ? 'Order lookup failed' : 'Order status updated',
+              success: !outcome.isError,
+              durationMs,
+              ...(errObj?.code ? { errorCode: errObj.code } : {}),
+            });
+            let reply = 'Unable to retrieve your latest order status right now.';
+            if (!outcome.isError && outcome.data.order) {
+              const order = outcome.data.order as OrderDto;
+              emit({ type: 'order_placed', order });
+              reply = `Your simulated order **${order.id}** from **${order.restaurant.name}** is currently **${order.status.replaceAll('_', ' ')}** (total ₹${order.totalRupees.toFixed(2)}, simulated ETA ~${order.etaMinutes} min).`;
+            }
+            await prisma.message.create({
+              data: {
+                conversationId: conv.id,
+                role: 'assistant',
+                content: reply,
+                toolCalls: [trace] as unknown as object,
+              },
+            });
+            emit({ type: 'text_delta', delta: reply });
+            emit({
+              type: 'done',
+              confirmationState: conv.confirmationState,
+              stateVersion: conv.stateVersion,
+              usage: {
+                provider: 'deterministic',
+                model: 'mcp-direct',
+                promptTokens: 0,
+                completionTokens: 0,
+                totalTokens: 0,
+                latencyMs: Date.now() - startedAt,
+                estimatedCostUsd: 0,
+                billingNote: 'Deterministic MCP call — 0 LLM tokens used',
+              },
+            });
+            return;
+          } finally {
+            await mcpDirect.close();
+          }
         }
 
         const provider = getProvider(env);

@@ -165,6 +165,9 @@ export interface CartDto {
   requiresHighValueReconfirm: boolean;
   budgetPaise: number;
   budgetRupees: number;
+  defaultBudgetPaise?: number;
+  defaultBudgetRupees?: number;
+  effectiveBudgetSource?: 'profile' | 'conversation' | 'request';
   updatedAt: string;
 }
 
@@ -269,6 +272,7 @@ export interface AgentMessageDto {
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
   toolTrace?: ToolTraceDto[];
+  recommendations?: FoodRecommendationDto[];
   createdAt: string;
 }
 

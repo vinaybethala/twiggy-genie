@@ -34,7 +34,7 @@ export interface CartServiceConfig {
   deliverySpeedKmh: number;
 }
 
-type DbClient = Pick<PrismaClient, 'profile' | 'cart' | 'cartItem' | 'dish'>;
+type DbClient = Pick<PrismaClient, 'profile' | 'cart' | 'cartItem' | 'dish' | 'conversation'>;
 
 export async function loadCartWithDetails(client: DbClient, userId: string) {
   const [profile, existingCart] = await Promise.all([
@@ -115,13 +115,74 @@ export async function loadCartWithDetails(client: DbClient, userId: string) {
   return { profile, cart };
 }
 
+async function resolveEffectiveConstraints(
+  client: Pick<PrismaClient, 'conversation'>,
+  userId: string,
+  profile: {
+    diet: string;
+    allergens: string[];
+    defaultBudgetPaise: number;
+  },
+  conversationId?: string,
+  requestedBudgetRupees?: number,
+): Promise<{
+  effectiveDiet: Diet;
+  effectiveAllergens: Allergen[];
+  effectiveBudgetPaise: number;
+  effectiveBudgetSource: 'profile' | 'conversation' | 'request';
+}> {
+  let effectiveDiet = profile.diet as Diet;
+  let effectiveAllergens = profile.allergens as Allergen[];
+  let maxBudgetPaise = profile.defaultBudgetPaise;
+  let effectiveBudgetSource: 'profile' | 'conversation' | 'request' = 'profile';
+
+  if (conversationId) {
+    const conv = await client.conversation.findFirst({
+      where: { id: conversationId, userId },
+      select: {
+        activeDiet: true,
+        activeAllergens: true,
+        activeBudgetPaise: true,
+      },
+    });
+    if (conv) {
+      if (conv.activeDiet) {
+        effectiveDiet = resolveEffectiveDiet(effectiveDiet, conv.activeDiet as Diet);
+      }
+      if (conv.activeAllergens.length > 0) {
+        effectiveAllergens = mergeAllergensStrict(effectiveAllergens, conv.activeAllergens);
+      }
+      if (conv.activeBudgetPaise !== null && conv.activeBudgetPaise < maxBudgetPaise) {
+        maxBudgetPaise = conv.activeBudgetPaise;
+        effectiveBudgetSource = 'conversation';
+      }
+    }
+  }
+
+  const effectiveBudgetPaise = resolveActiveBudgetPaise(maxBudgetPaise, requestedBudgetRupees);
+  if (requestedBudgetRupees !== undefined && effectiveBudgetPaise < maxBudgetPaise) {
+    effectiveBudgetSource = 'request';
+  }
+
+  return {
+    effectiveDiet,
+    effectiveAllergens,
+    effectiveBudgetPaise,
+    effectiveBudgetSource,
+  };
+}
+
 export function formatCartDto(params: {
   profile: Awaited<ReturnType<typeof loadCartWithDetails>>['profile'];
   cart: Awaited<ReturnType<typeof loadCartWithDetails>>['cart'];
   budgetPaise: number;
+  effectiveBudgetSource?: 'profile' | 'conversation' | 'request';
   deliverySpeedKmh: number;
 }): CartDto {
   const { profile, cart, budgetPaise, deliverySpeedKmh } = params;
+  const effectiveBudgetSource =
+    params.effectiveBudgetSource ??
+    (budgetPaise < profile.defaultBudgetPaise ? 'conversation' : 'profile');
   const userCoords = resolveUserCoordinates(profile);
 
   const items: CartItemDto[] = cart.items.map((entry) => {
@@ -187,6 +248,9 @@ export function formatCartDto(params: {
     requiresHighValueReconfirm: requiresHighValueConfirmation(totalPaise),
     budgetPaise,
     budgetRupees: paiseToRupees(budgetPaise),
+    defaultBudgetPaise: profile.defaultBudgetPaise,
+    defaultBudgetRupees: paiseToRupees(profile.defaultBudgetPaise),
+    effectiveBudgetSource,
     updatedAt: cart.updatedAt.toISOString(),
   };
 }
@@ -223,13 +287,24 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
     /**
      * Reusable for GET /api/cart and MCP tool `view_cart`.
      */
-    async getCart(userId: string, requestedBudgetRupees?: number): Promise<CartDto> {
+    async getCart(
+      userId: string,
+      requestedBudgetRupees?: number,
+      conversationId?: string,
+    ): Promise<CartDto> {
       const { profile, cart } = await loadCartWithDetails(prisma, userId);
-      const budgetPaise = resolveActiveBudgetPaise(profile.defaultBudgetPaise, requestedBudgetRupees);
+      const constraints = await resolveEffectiveConstraints(
+        prisma,
+        userId,
+        profile,
+        conversationId,
+        requestedBudgetRupees,
+      );
       return formatCartDto({
         profile,
         cart,
-        budgetPaise,
+        budgetPaise: constraints.effectiveBudgetPaise,
+        effectiveBudgetSource: constraints.effectiveBudgetSource,
         deliverySpeedKmh: config.deliverySpeedKmh,
       });
     },
@@ -257,37 +332,17 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           });
         }
 
-        // If quick-adding from a Genie conversation, also enforce stricter turn-level
-        // diet, allergen, and budget constraints persisted on that owned conversation.
-        let effectiveDiet = profile.diet as Diet;
-        let effectiveAllergens = profile.allergens;
-        let maxBudgetPaise = profile.defaultBudgetPaise;
-
-        if (input.conversationId) {
-          const conv = await tx.conversation.findFirst({
-            where: { id: input.conversationId, userId },
-            select: {
-              activeDiet: true,
-              activeAllergens: true,
-              activeBudgetPaise: true,
-            },
-          });
-          if (conv) {
-            if (conv.activeDiet) {
-              effectiveDiet = resolveEffectiveDiet(effectiveDiet, conv.activeDiet as Diet);
-            }
-            if (conv.activeAllergens.length > 0) {
-              effectiveAllergens = mergeAllergensStrict(effectiveAllergens, conv.activeAllergens);
-            }
-            if (conv.activeBudgetPaise !== null) {
-              maxBudgetPaise = Math.min(maxBudgetPaise, conv.activeBudgetPaise);
-            }
-          }
-        }
+        const constraints = await resolveEffectiveConstraints(
+          tx,
+          userId,
+          profile,
+          input.conversationId,
+          input.budgetRupees,
+        );
 
         assertRestaurantOpen(dish.restaurant);
-        assertDietCompatible(dish, effectiveDiet);
-        assertAllergenSafe(dish, effectiveAllergens);
+        assertDietCompatible(dish, constraints.effectiveDiet);
+        assertAllergenSafe(dish, constraints.effectiveAllergens);
 
         if (cart.items.length > 0 && cart.restaurantId && cart.restaurantId !== dish.restaurantId) {
           throw new AppError(
@@ -311,8 +366,7 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         );
         const projectedTotal =
           existingSubtotal + dish.pricePaise * input.quantity + DEFAULT_DELIVERY_FEE_PAISE;
-        const activeBudgetPaise = resolveActiveBudgetPaise(maxBudgetPaise, input.budgetRupees);
-        assertBudgetNotExceeded(projectedTotal, activeBudgetPaise);
+        assertBudgetNotExceeded(projectedTotal, constraints.effectiveBudgetPaise);
 
         await claimCartVersion(tx, cart.id, userId, cart.version, dish.restaurantId);
 
@@ -335,7 +389,8 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         return formatCartDto({
           profile: updated.profile,
           cart: updated.cart,
-          budgetPaise: activeBudgetPaise,
+          budgetPaise: constraints.effectiveBudgetPaise,
+          effectiveBudgetSource: constraints.effectiveBudgetSource,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
       }, TX_OPTIONS);
@@ -454,20 +509,24 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
           throw new AppError(404, ERROR_CODES.NOT_FOUND, 'Cart restaurant not found.');
         }
 
+        const constraints = await resolveEffectiveConstraints(
+          tx,
+          userId,
+          profile,
+          input.conversationId,
+          input.budgetRupees,
+        );
+
         assertRestaurantOpen(cart.restaurant);
-        assertDietCompatible(existingItem.dish, profile.diet as Diet);
-        assertAllergenSafe(existingItem.dish, profile.allergens);
+        assertDietCompatible(existingItem.dish, constraints.effectiveDiet);
+        assertAllergenSafe(existingItem.dish, constraints.effectiveAllergens);
 
         const projectedSubtotal = cart.items.reduce((sum, item) => {
           const qty = item.dishId === dishId ? input.quantity : item.quantity;
           return sum + item.dish.pricePaise * qty;
         }, 0);
         const projectedTotal = projectedSubtotal + DEFAULT_DELIVERY_FEE_PAISE;
-        const activeBudgetPaise = resolveActiveBudgetPaise(
-          profile.defaultBudgetPaise,
-          input.budgetRupees,
-        );
-        assertBudgetNotExceeded(projectedTotal, activeBudgetPaise);
+        assertBudgetNotExceeded(projectedTotal, constraints.effectiveBudgetPaise);
 
         await claimCartVersion(tx, cart.id, userId, cart.version, cart.restaurantId);
 
@@ -480,15 +539,20 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         return formatCartDto({
           profile: updated.profile,
           cart: updated.cart,
-          budgetPaise: activeBudgetPaise,
+          budgetPaise: constraints.effectiveBudgetPaise,
+          effectiveBudgetSource: constraints.effectiveBudgetSource,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
       }, TX_OPTIONS);
     },
 
-    async removeCartItem(userId: string, dishId: string): Promise<CartDto> {
+    async removeCartItem(
+      userId: string,
+      dishId: string,
+      conversationId?: string,
+    ): Promise<CartDto> {
       return prisma.$transaction(async (tx) => {
-        const { profile, cart } = await loadCartWithDetails(tx, userId);
+        const { cart } = await loadCartWithDetails(tx, userId);
         const existingItem = cart.items.find((i) => i.dishId === dishId);
 
         if (!existingItem) {
@@ -508,27 +572,41 @@ export function createCartService(prisma: PrismaClient, config: CartServiceConfi
         await tx.cartItem.delete({ where: { id: existingItem.id } });
 
         const updated = await loadCartWithDetails(tx, userId);
+        const constraints = await resolveEffectiveConstraints(
+          tx,
+          userId,
+          updated.profile,
+          conversationId,
+        );
         return formatCartDto({
           profile: updated.profile,
           cart: updated.cart,
-          budgetPaise: profile.defaultBudgetPaise,
+          budgetPaise: constraints.effectiveBudgetPaise,
+          effectiveBudgetSource: constraints.effectiveBudgetSource,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
       }, TX_OPTIONS);
     },
 
-    async clearCart(userId: string): Promise<CartDto> {
+    async clearCart(userId: string, conversationId?: string): Promise<CartDto> {
       return prisma.$transaction(async (tx) => {
-        const { profile, cart } = await loadCartWithDetails(tx, userId);
+        const { cart } = await loadCartWithDetails(tx, userId);
 
         await claimCartVersion(tx, cart.id, userId, cart.version, null);
         await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
 
         const updated = await loadCartWithDetails(tx, userId);
+        const constraints = await resolveEffectiveConstraints(
+          tx,
+          userId,
+          updated.profile,
+          conversationId,
+        );
         return formatCartDto({
           profile: updated.profile,
           cart: updated.cart,
-          budgetPaise: profile.defaultBudgetPaise,
+          budgetPaise: constraints.effectiveBudgetPaise,
+          effectiveBudgetSource: constraints.effectiveBudgetSource,
           deliverySpeedKmh: config.deliverySpeedKmh,
         });
       }, TX_OPTIONS);

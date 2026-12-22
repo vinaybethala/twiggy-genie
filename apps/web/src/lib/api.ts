@@ -187,11 +187,14 @@ export const apiClient = {
       { method: 'GET', auth: true },
     );
   },
-  getCart(budgetRupees?: number): Promise<{ cart: CartDto }> {
-    return request<{ cart: CartDto }>(`/api/cart${buildQuery({ budgetRupees })}`, {
-      method: 'GET',
-      auth: true,
-    });
+  getCart(budgetRupees?: number, conversationId?: string): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>(
+      `/api/cart${buildQuery({ budgetRupees, conversationId })}`,
+      {
+        method: 'GET',
+        auth: true,
+      },
+    );
   },
   addToCart(input: AddCartItemInput): Promise<{ cart: CartDto }> {
     return request<{ cart: CartDto }>('/api/cart/items', {
@@ -204,6 +207,7 @@ export const apiClient = {
     dishId: string,
     quantity: number,
     budgetRupees?: number,
+    conversationId?: string,
   ): Promise<{ cart: CartDto }> {
     return request<{ cart: CartDto }>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
       method: 'PATCH',
@@ -211,17 +215,21 @@ export const apiClient = {
       body: JSON.stringify({
         quantity,
         ...(budgetRupees !== undefined ? { budgetRupees } : {}),
+        ...(conversationId ? { conversationId } : {}),
       }),
     });
   },
-  removeCartItem(dishId: string): Promise<{ cart: CartDto }> {
-    return request<{ cart: CartDto }>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
-      method: 'DELETE',
-      auth: true,
-    });
+  removeCartItem(dishId: string, conversationId?: string): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>(
+      `/api/cart/items/${encodeURIComponent(dishId)}${buildQuery({ conversationId })}`,
+      {
+        method: 'DELETE',
+        auth: true,
+      },
+    );
   },
-  clearCart(): Promise<{ cart: CartDto }> {
-    return request<{ cart: CartDto }>('/api/cart', {
+  clearCart(conversationId?: string): Promise<{ cart: CartDto }> {
+    return request<{ cart: CartDto }>(`/api/cart${buildQuery({ conversationId })}`, {
       method: 'DELETE',
       auth: true,
     });

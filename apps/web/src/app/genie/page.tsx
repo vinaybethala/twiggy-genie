@@ -12,9 +12,10 @@ import type {
   ToolTraceDto,
 } from '@twiggy/shared';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CuisineIcon, DietDot } from '@/components/FoodBadges';
 import { LiveOrderTracker } from '@/components/OrderTracker';
+import { SafeMarkdown } from '@/components/SafeMarkdown';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiClientError, apiClient, streamAgentRequest } from '@/lib/api';
 
@@ -25,35 +26,142 @@ const STARTER_PROMPTS = [
   'Check my current cart and total',
 ];
 
-function ToolTraceAccordion({ traces }: { traces: ToolTraceDto[] }) {
-  const [open, setOpen] = useState(false);
-  if (traces.length === 0) return null;
+const STATE_LABELS: Readonly<Record<ConfirmationState, string>> = {
+  IDLE: 'Ready to help',
+  CART_READY: 'Cart ready',
+  AWAITING_CONFIRMATION: 'Review your order',
+  AWAITING_HIGH_VALUE_CONFIRMATION: 'Confirm high-value order',
+  PLACING_ORDER: 'Placing order…',
+  ORDER_PLACED: 'Order confirmed',
+  CANCELLED: 'Preview cancelled',
+};
 
+const STATE_BADGE_CLASSES: Readonly<Record<ConfirmationState, string>> = {
+  IDLE: 'bg-stone-100 text-stone-700',
+  CART_READY: 'bg-brand-50 text-brand-700 border border-brand-200',
+  AWAITING_CONFIRMATION: 'bg-amber-50 text-amber-800 border border-amber-200',
+  AWAITING_HIGH_VALUE_CONFIRMATION: 'bg-amber-100 text-amber-900 border border-amber-300',
+  PLACING_ORDER: 'bg-stone-100 text-stone-700',
+  ORDER_PLACED: 'bg-emerald-50 text-ok border border-emerald-200',
+  CANCELLED: 'bg-stone-100 text-stone-600',
+};
+
+interface UsageInfo {
+  provider: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  latencyMs: number;
+  toolCallCount: number;
+}
+
+const DELIVERY_FEE_RUPEES = 29;
+
+function getFriendlyStateLabel(state: ConfirmationState): string {
+  return STATE_LABELS[state] ?? 'Ready to help';
+}
+
+function getRecommendationStatus(params: {
+  rec: FoodRecommendationDto;
+  cart: CartDto | null;
+  effectiveBudgetRupees: number;
+}): { compatible: boolean; label: string } {
+  const { rec, cart, effectiveBudgetRupees } = params;
+  const inCart = cart?.items.some((item) => item.dishId === rec.dishId);
+  if (inCart) {
+    return { compatible: true, label: 'In cart' };
+  }
+  if (cart && cart.items.length > 0 && cart.restaurant && cart.restaurant.id !== rec.restaurantId) {
+    return { compatible: false, label: 'Other restaurant' };
+  }
+  const currentSubtotal = cart?.subtotalRupees ?? 0;
+  const projectedTotal = currentSubtotal + rec.priceRupees + DELIVERY_FEE_RUPEES;
+  if (projectedTotal > effectiveBudgetRupees) {
+    return { compatible: false, label: `Over ₹${effectiveBudgetRupees} budget` };
+  }
+  return { compatible: true, label: 'Compatible' };
+}
+
+function RecommendationGrid({
+  items,
+  cart,
+  effectiveBudgetRupees,
+  addingDishId,
+  onAdd,
+}: {
+  items: FoodRecommendationDto[];
+  cart: CartDto | null;
+  effectiveBudgetRupees: number;
+  addingDishId: string | null;
+  onAdd: (rec: FoodRecommendationDto) => void;
+}) {
   return (
-    <div className="mb-1.5 w-full max-w-[92%]">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
-      >
-        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-ok" />
-        <span>
-          {traces.length} MCP tool call{traces.length === 1 ? '' : 's'}
-        </span>
-        <span className="text-stone-400">{open ? '▲' : '▼'}</span>
-      </button>
-      {open && (
-        <ul className="mt-1.5 space-y-1 rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-[11px] text-stone-700">
-          {traces.map((t, i) => (
-            <li key={`${t.toolName}-${i}`} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono font-medium text-ink">{t.toolName}</span>
-              <span className={t.success ? 'text-ok font-medium' : 'text-danger font-medium'}>
-                {t.success ? 'ok' : t.errorCode ?? 'error'} · {t.durationMs}ms
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="mt-2 w-full max-w-[96%] space-y-1.5">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+        Catalogue matches · listed allergen info
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {items.slice(0, 6).map((rec) => {
+          const status = getRecommendationStatus({ rec, cart, effectiveBudgetRupees });
+          return (
+            <div
+              key={rec.dishId}
+              className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-stone-200/90 bg-white p-2.5 transition-colors hover:border-stone-300"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <CuisineIcon cuisine={rec.cuisine} />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-xs font-semibold leading-snug text-ink">
+                    {rec.dishName}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] text-stone-500">
+                    {rec.restaurantName}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-stone-600">
+                    <DietDot vegType={rec.vegType} jainFriendly={rec.jainFriendly} />
+                    <span>Spice {rec.spiceLevel}/5</span>
+                    <span>~{rec.etaMinutes}m</span>
+                    {rec.rating !== null && <span>{rec.rating.toFixed(1)}★</span>}
+                  </div>
+                  {rec.allergens.length > 0 && (
+                    <p className="mt-0.5 text-[10px] text-amber-800">
+                      Listed: {rec.allergens.join(', ')}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-stone-100 pt-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-bold text-ink">₹{rec.priceRupees.toFixed(0)}</span>
+                  <span
+                    className={`truncate rounded-full px-1.5 py-0.5 text-[9px] font-medium ${
+                      status.compatible
+                        ? 'bg-emerald-50 text-ok'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {status.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={addingDishId === rec.dishId || !status.compatible}
+                  onClick={() => onAdd(rec)}
+                  aria-label={`Add ${rec.dishName} to cart`}
+                  className="shrink-0 rounded-lg bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-500"
+                >
+                  {addingDishId === rec.dishId
+                    ? 'Adding…'
+                    : status.label === 'In cart'
+                      ? 'Add +1'
+                      : 'Add'}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -66,7 +174,9 @@ export default function GeniePage() {
   const [messages, setMessages] = useState<AgentMessageDto[]>([]);
   const [confirmationState, setConfirmationState] = useState<ConfirmationState>('IDLE');
   const [pendingPreview, setPendingPreview] = useState<PendingPreviewSummaryDto | null>(null);
-  const [recommendations, setRecommendations] = useState<FoodRecommendationDto[]>([]);
+  const [activeBudgetRupees, setActiveBudgetRupees] = useState<number | null>(null);
+  const [activeDiet, setActiveDiet] = useState<string | null>(null);
+  const [activeAllergens, setActiveAllergens] = useState<string[]>([]);
   const [cart, setCart] = useState<CartDto | null>(null);
   const [lastOrder, setLastOrder] = useState<OrderDto | null>(null);
   const [budgetNotice, setBudgetNotice] = useState<{
@@ -76,12 +186,17 @@ export default function GeniePage() {
 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [addingDishId, setAddingDishId] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState('');
   const [liveTools, setLiveTools] = useState<ToolTraceDto[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [usageNote, setUsageNote] = useState<string | null>(null);
+
+  // Expandable Developer Details (hidden by default from customer view)
+  const [devOpen, setDevOpen] = useState(false);
+  const [lastUsage, setLastUsage] = useState<UsageInfo | null>(null);
+  const [lastTraces, setLastTraces] = useState<ToolTraceDto[]>([]);
 
   // Mobile drawers
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -89,35 +204,70 @@ export default function GeniePage() {
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  const profileBudgetRupees = user?.profile?.defaultBudgetRupees ?? 500;
+  const effectiveBudgetRupees = useMemo(() => {
+    const candidates = [profileBudgetRupees];
+    if (activeBudgetRupees !== null) candidates.push(activeBudgetRupees);
+    if (cart?.budgetRupees !== undefined) candidates.push(cart.budgetRupees);
+    return Math.min(...candidates);
+  }, [activeBudgetRupees, cart?.budgetRupees, profileBudgetRupees]);
+
+  const isStricterConvBudget = effectiveBudgetRupees < profileBudgetRupees;
+  const displayedDiet = activeDiet ?? user?.profile?.diet ?? 'veg';
+  const displayedAllergens = useMemo(() => {
+    const set = new Set<string>([...(user?.profile?.allergens ?? []), ...activeAllergens]);
+    return Array.from(set).sort();
+  }, [activeAllergens, user?.profile?.allergens]);
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, streamingText, pendingPreview]);
 
-  const loadSidebarAndCart = useCallback(async () => {
-    try {
-      const [{ conversations: list }, { cart: currentCart }] = await Promise.all([
-        apiClient.listConversations(),
-        apiClient.getCart(),
-      ]);
-      setConversations(list);
-      setCart(currentCart);
-    } catch {
-      // Keep UI responsive.
-    }
-  }, []);
+  const loadSidebarAndCart = useCallback(
+    async (convId?: string | null) => {
+      try {
+        const [{ conversations: list }, { cart: currentCart }] = await Promise.all([
+          apiClient.listConversations(),
+          apiClient.getCart(undefined, convId ?? undefined),
+        ]);
+        setConversations(list);
+        setCart(currentCart);
+        const targetId = convId ?? activeId;
+        if (targetId) {
+          const match = list.find((c) => c.id === targetId);
+          if (match) {
+            setActiveBudgetRupees(match.activeBudgetRupees);
+            setActiveDiet(match.activeDiet);
+            setActiveAllergens(match.activeAllergens);
+          }
+        }
+      } catch {
+        // Keep UI responsive.
+      }
+    },
+    [activeId],
+  );
 
   const openConversation = useCallback(async (id: string) => {
     setError(null);
     setBudgetNotice(null);
     setSidebarOpen(false);
-    setRecommendations([]);
+    setLastUsage(null);
+    setLastTraces([]);
     try {
-      const { conversation } = await apiClient.getConversation(id);
+      const [{ conversation }, { cart: currentCart }] = await Promise.all([
+        apiClient.getConversation(id),
+        apiClient.getCart(undefined, id),
+      ]);
       setActiveId(conversation.id);
       setStateVersion(conversation.stateVersion);
       setMessages(conversation.messages);
       setConfirmationState(conversation.confirmationState);
       setPendingPreview(conversation.pendingPreview);
+      setActiveBudgetRupees(conversation.activeBudgetRupees);
+      setActiveDiet(conversation.activeDiet);
+      setActiveAllergens(conversation.activeAllergens);
+      setCart(currentCart);
       if (conversation.lastOrderId) {
         apiClient
           .trackOrder(conversation.lastOrderId)
@@ -133,30 +283,46 @@ export default function GeniePage() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      void loadSidebarAndCart();
+      void loadSidebarAndCart(null);
     }
   }, [authLoading, loadSidebarAndCart, user]);
 
-  const startNewChat = () => {
+  const startNewChat = async () => {
     setActiveId(null);
     setStateVersion(1);
     setMessages([]);
     setConfirmationState('IDLE');
     setPendingPreview(null);
-    setRecommendations([]);
+    setActiveBudgetRupees(null);
+    setActiveDiet(null);
+    setActiveAllergens([]);
     setLastOrder(null);
     setLiveTools([]);
     setStreamingText('');
     setBudgetNotice(null);
-    setUsageNote(null);
+    setLastUsage(null);
+    setLastTraces([]);
     setError(null);
     setSidebarOpen(false);
+    try {
+      const { cart: freshCart } = await apiClient.getCart();
+      setCart(freshCart);
+    } catch {
+      // Ignore transient cart refresh errors.
+    }
   };
 
   const handleSseEvent = useCallback(
-    (event: AgentSseEvent, accText: { current: string }, accTools: ToolTraceDto[]) => {
+    (
+      event: AgentSseEvent,
+      accText: { current: string },
+      accTools: ToolTraceDto[],
+      accRecs: FoodRecommendationDto[],
+      accConvId: { current: string | null },
+    ) => {
       switch (event.type) {
         case 'conversation':
+          accConvId.current = event.conversationId;
           setActiveId(event.conversationId);
           setConfirmationState(event.confirmationState);
           setStateVersion(event.stateVersion);
@@ -191,11 +357,21 @@ export default function GeniePage() {
           });
           break;
         }
-        case 'recommendations':
-          setRecommendations(event.items);
+        case 'recommendations': {
+          const seen = new Set(accRecs.map((r) => r.dishId));
+          for (const item of event.items) {
+            if (!seen.has(item.dishId)) {
+              seen.add(item.dishId);
+              accRecs.push(item);
+            }
+          }
           break;
+        }
         case 'cart_updated':
           setCart(event.cart);
+          if (event.cart.effectiveBudgetSource === 'conversation') {
+            setActiveBudgetRupees(event.cart.budgetRupees);
+          }
           break;
         case 'order_preview':
         case 'confirmation_required':
@@ -212,7 +388,10 @@ export default function GeniePage() {
           setLastOrder(event.order);
           setPendingPreview(null);
           setConfirmationState('ORDER_PLACED');
-          void apiClient.getCart().then(({ cart: c }) => setCart(c)).catch(() => {});
+          void apiClient
+            .getCart(undefined, accConvId.current ?? undefined)
+            .then(({ cart: c }) => setCart(c))
+            .catch(() => {});
           break;
         case 'budget_authorization_required':
           setBudgetNotice({
@@ -227,9 +406,15 @@ export default function GeniePage() {
           setConfirmationState(event.confirmationState);
           if (event.stateVersion !== undefined) setStateVersion(event.stateVersion);
           if (event.usage) {
-            setUsageNote(
-              `${event.usage.model} · ${event.usage.totalTokens} tokens · ${(event.usage.latencyMs / 1000).toFixed(1)}s`,
-            );
+            setLastUsage({
+              provider: event.usage.provider,
+              model: event.usage.model,
+              promptTokens: event.usage.promptTokens,
+              completionTokens: event.usage.completionTokens,
+              totalTokens: event.usage.totalTokens,
+              latencyMs: event.usage.latencyMs,
+              toolCallCount: accTools.length,
+            });
           }
           break;
       }
@@ -260,6 +445,8 @@ export default function GeniePage() {
 
     const accText = { current: '' };
     const accTools: ToolTraceDto[] = [];
+    const accRecs: FoodRecommendationDto[] = [];
+    const accConvId = { current: activeId };
 
     try {
       await streamAgentRequest({
@@ -268,10 +455,12 @@ export default function GeniePage() {
           ...(activeId ? { conversationId: activeId } : {}),
           message: trimmed,
         },
-        onEvent: (event) => handleSseEvent(event, accText, accTools),
+        onEvent: (event) => handleSseEvent(event, accText, accTools, accRecs, accConvId),
       });
 
-      if (accText.current.trim()) {
+      setLastTraces(accTools);
+
+      if (accText.current.trim() || accRecs.length > 0) {
         setMessages((prev) => [
           ...prev,
           {
@@ -279,14 +468,74 @@ export default function GeniePage() {
             role: 'assistant',
             content: accText.current,
             ...(accTools.length > 0 ? { toolTrace: accTools } : {}),
+            ...(accRecs.length > 0 ? { recommendations: accRecs } : {}),
             createdAt: new Date().toISOString(),
           },
         ]);
       }
-      await loadSidebarAndCart();
+      await loadSidebarAndCart(accConvId.current);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to reach Genie right now.');
     } finally {
+      setStreaming(false);
+      setStreamingText('');
+      setLiveTools([]);
+    }
+  };
+
+  /**
+   * Direct deterministic order preview button (1 real MCP `preview_order` call, 0 LLM tokens).
+   */
+  const handleDeterministicPreview = async () => {
+    if (streaming || previewBusy) return;
+    setError(null);
+    setBudgetNotice(null);
+    setPreviewBusy(true);
+    setStreaming(true);
+    setStreamingText('');
+    setLiveTools([]);
+    setCartDrawerOpen(false);
+
+    const accText = { current: '' };
+    const accTools: ToolTraceDto[] = [];
+    const accRecs: FoodRecommendationDto[] = [];
+    const accConvId = { current: activeId };
+
+    try {
+      let convId = activeId;
+      if (!convId) {
+        const { conversation } = await apiClient.createConversation();
+        convId = conversation.id;
+        accConvId.current = convId;
+        setActiveId(convId);
+        setStateVersion(conversation.stateVersion);
+      }
+
+      await streamAgentRequest({
+        path: `/api/agent/conversations/${encodeURIComponent(convId)}/preview`,
+        body: {},
+        onEvent: (event) => handleSseEvent(event, accText, accTools, accRecs, accConvId),
+      });
+
+      setLastTraces(accTools);
+
+      if (accText.current.trim()) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `local-preview-${Date.now()}`,
+            role: 'assistant',
+            content: accText.current,
+            ...(accTools.length > 0 ? { toolTrace: accTools } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
+      await loadSidebarAndCart(convId);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to preview your order.');
+    } finally {
+      setPreviewBusy(false);
       setStreaming(false);
       setStreamingText('');
       setLiveTools([]);
@@ -303,6 +552,8 @@ export default function GeniePage() {
 
     const accText = { current: '' };
     const accTools: ToolTraceDto[] = [];
+    const accRecs: FoodRecommendationDto[] = [];
+    const accConvId = { current: activeId };
 
     try {
       await streamAgentRequest({
@@ -312,8 +563,10 @@ export default function GeniePage() {
           expectedStateVersion: stateVersion,
           ...(pendingPreview ? { expectedCartVersion: pendingPreview.cartVersion } : {}),
         },
-        onEvent: (event) => handleSseEvent(event, accText, accTools),
+        onEvent: (event) => handleSseEvent(event, accText, accTools, accRecs, accConvId),
       });
+
+      setLastTraces(accTools);
 
       if (action === 'cancel') {
         setPendingPreview(null);
@@ -331,7 +584,7 @@ export default function GeniePage() {
           },
         ]);
       }
-      await loadSidebarAndCart();
+      await loadSidebarAndCart(activeId);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Confirmation failed.');
     } finally {
@@ -353,7 +606,10 @@ export default function GeniePage() {
       });
       setCart(updated);
       setPendingPreview(null);
-      if (confirmationState === 'AWAITING_CONFIRMATION' || confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION') {
+      if (
+        confirmationState === 'AWAITING_CONFIRMATION' ||
+        confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION'
+      ) {
         setConfirmationState('CART_READY');
       }
     } catch (err) {
@@ -368,11 +624,14 @@ export default function GeniePage() {
     try {
       const { cart: updated } =
         nextQty <= 0
-          ? await apiClient.removeCartItem(dishId)
-          : await apiClient.updateCartItem(dishId, nextQty);
+          ? await apiClient.removeCartItem(dishId, activeId ?? undefined)
+          : await apiClient.updateCartItem(dishId, nextQty, undefined, activeId ?? undefined);
       setCart(updated);
       setPendingPreview(null);
-      if (confirmationState === 'AWAITING_CONFIRMATION' || confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION') {
+      if (
+        confirmationState === 'AWAITING_CONFIRMATION' ||
+        confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION'
+      ) {
         setConfirmationState(updated.items.length > 0 ? 'CART_READY' : 'IDLE');
       }
     } catch (err) {
@@ -386,7 +645,11 @@ export default function GeniePage() {
   };
 
   if (authLoading) {
-    return <p className="py-12 text-center text-sm text-stone-600">Loading Genie workspace…</p>;
+    return (
+      <div className="flex flex-1 items-center justify-center py-12">
+        <p className="text-sm text-stone-600">Loading Genie workspace…</p>
+      </div>
+    );
   }
 
   if (!user) {
@@ -411,44 +674,59 @@ export default function GeniePage() {
     );
   }
 
+  const cartOverActiveBudget = Boolean(cart && cart.items.length > 0 && cart.totalRupees > effectiveBudgetRupees);
   const budgetUsedPct = cart
-    ? Math.min(100, Math.round((cart.totalPaise / Math.max(1, cart.budgetPaise)) * 100))
+    ? Math.min(100, Math.round((cart.totalRupees / Math.max(1, effectiveBudgetRupees)) * 100))
     : 0;
 
   const CartPanelContent = (
-    <div className="flex h-full flex-col gap-4">
-      <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-        <div>
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 items-center justify-between border-b border-stone-200 pb-2.5">
+        <div className="min-w-0">
           <h2 className="text-sm font-bold text-ink">Live Cart</h2>
-          {cart && <p className="text-[11px] text-stone-500">v{cart.version} · {user.profile?.city}</p>}
+          <p className="truncate text-[11px] text-stone-500">
+            {cart?.itemCount ? `${cart.itemCount} item${cart.itemCount === 1 ? '' : 's'} · ` : ''}
+            {user.profile?.city}
+          </p>
         </div>
-        <Link href="/orders" className="text-xs font-semibold text-brand-700 hover:underline">
-          Full view →
+        <Link href="/orders" className="shrink-0 text-xs font-semibold text-brand-700 hover:underline">
+          Orders →
         </Link>
       </div>
 
-      <div className="flex flex-wrap gap-1.5 text-[10px]">
+      <div className="flex shrink-0 flex-wrap gap-1.5 text-[10px]">
         <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-ok">
-          {user.profile?.diet}
+          {displayedDiet}
         </span>
-        {(user.profile?.allergens ?? []).map((a) => (
+        {displayedAllergens.map((a) => (
           <span key={a} className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
             no {a}
           </span>
         ))}
+        {isStricterConvBudget && (
+          <span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">
+            chat budget ₹{effectiveBudgetRupees}
+          </span>
+        )}
       </div>
 
       {!cart || cart.items.length === 0 ? (
-        <p className="py-6 text-xs text-stone-500">
-          Your cart is empty. Ask Genie for suggestions or tap Add on any recommendation card.
-        </p>
+        <div className="flex-1 overflow-y-auto py-4">
+          <p className="text-xs leading-relaxed text-stone-500">
+            Your cart is empty. Ask Genie for suggestions or tap Add on any compatible dish card.
+          </p>
+          <p className="mt-2 text-[11px] text-stone-500">
+            Effective budget: <strong className="text-ink">₹{effectiveBudgetRupees}</strong>
+            {isStricterConvBudget ? ` (Profile default: ₹${profileBudgetRupees})` : ''}
+          </p>
+        </div>
       ) : (
-        <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
           {cart.restaurant && (
             <div className="rounded-xl bg-stone-50 px-3 py-2 text-xs">
               <p className="font-semibold text-ink">{cart.restaurant.name}</p>
               <p className="text-[11px] text-stone-500">
-                {cart.restaurant.cuisine} · {cart.restaurant.distanceKm} km
+                {cart.restaurant.cuisine} · {cart.restaurant.distanceKm} km away
               </p>
             </div>
           )}
@@ -457,7 +735,7 @@ export default function GeniePage() {
             {cart.items.map((item) => (
               <li key={item.dishId} className="flex items-center justify-between gap-2 py-2">
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-ink">{item.name}</p>
+                  <p className="line-clamp-2 font-medium leading-snug text-ink">{item.name}</p>
                   <p className="text-[11px] text-stone-500">₹{item.unitPriceRupees.toFixed(0)} each</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -483,7 +761,7 @@ export default function GeniePage() {
             ))}
           </ul>
 
-          <div className="space-y-1.5 border-t border-stone-200 pt-3 text-xs">
+          <div className="space-y-1 border-t border-stone-200 pt-2.5 text-xs">
             <div className="flex justify-between text-stone-600">
               <span>Subtotal</span>
               <span>₹{cart.subtotalRupees.toFixed(2)}</span>
@@ -506,39 +784,51 @@ export default function GeniePage() {
 
           <div className="space-y-1">
             <div className="flex justify-between text-[11px] text-stone-600">
-              <span>Budget used</span>
-              <span>
-                ₹{cart.totalRupees.toFixed(0)} / ₹{cart.budgetRupees.toFixed(0)}
+              <span>{isStricterConvBudget ? 'Active budget' : 'Budget used'}</span>
+              <span className={cartOverActiveBudget ? 'font-semibold text-danger' : ''}>
+                ₹{cart.totalRupees.toFixed(0)} / ₹{effectiveBudgetRupees.toFixed(0)}
               </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
               <div
-                className={`h-full rounded-full ${budgetUsedPct > 90 ? 'bg-amber-500' : 'bg-ok'}`}
+                className={`h-full rounded-full transition-all ${
+                  cartOverActiveBudget ? 'bg-danger' : budgetUsedPct > 90 ? 'bg-amber-500' : 'bg-ok'
+                }`}
                 style={{ width: `${budgetUsedPct}%` }}
               />
             </div>
+            {isStricterConvBudget && (
+              <p className="text-[10px] text-stone-500">
+                Profile default: ₹{profileBudgetRupees} · Chat limit: ₹{effectiveBudgetRupees}
+              </p>
+            )}
+            {cartOverActiveBudget && (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-danger">
+                Cart exceeds your active ₹{effectiveBudgetRupees} budget. Reduce items before previewing.
+              </p>
+            )}
           </div>
 
           {confirmationState !== 'AWAITING_CONFIRMATION' &&
             confirmationState !== 'AWAITING_HIGH_VALUE_CONFIRMATION' && (
               <button
                 type="button"
-                disabled={streaming}
-                onClick={() => void sendMessage('Preview my order')}
-                className="tg-btn-primary w-full py-2 text-xs"
+                disabled={streaming || previewBusy || cartOverActiveBudget}
+                onClick={() => void handleDeterministicPreview()}
+                className="tg-btn-primary w-full shrink-0 py-2 text-xs"
               >
-                Preview order
+                {previewBusy ? 'Preparing preview…' : 'Preview order'}
               </button>
             )}
         </div>
       )}
 
       {lastOrder && (
-        <div className="border-t border-stone-200 pt-3">
-          <div className="mb-2 flex items-center justify-between">
+        <div className="shrink-0 border-t border-stone-200 pt-2.5">
+          <div className="mb-1.5 flex items-center justify-between">
             <h3 className="text-xs font-bold text-ink">Latest Order</h3>
             <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-ink">
-              {lastOrder.status}
+              {lastOrder.status.replaceAll('_', ' ')}
             </span>
           </div>
           <LiveOrderTracker initialOrder={lastOrder} onOrderUpdated={setLastOrder} />
@@ -548,9 +838,9 @@ export default function GeniePage() {
   );
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-2.5 min-w-0 lg:overflow-hidden">
       {/* Mobile drawer controls */}
-      <div className="flex items-center justify-between gap-2 lg:hidden">
+      <div className="flex shrink-0 items-center justify-between gap-2 lg:hidden">
         <button
           type="button"
           onClick={() => setSidebarOpen((p) => !p)}
@@ -567,92 +857,166 @@ export default function GeniePage() {
         </button>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-12 lg:h-[calc(100vh-9.5rem)] min-h-[560px]">
+      <div className="grid min-h-0 min-w-0 flex-1 gap-3 lg:grid-cols-12 lg:overflow-hidden">
         {/* Left Sidebar */}
         <aside
           className={`${
             sidebarOpen ? 'flex' : 'hidden'
-          } tg-card flex-col p-4 lg:col-span-3 lg:flex lg:h-full overflow-hidden`}
+          } tg-card min-h-0 min-w-0 flex-col p-3.5 lg:col-span-3 lg:flex lg:overflow-hidden`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-stone-200 pb-3">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
             <span className="text-sm font-bold text-ink">Conversations</span>
             <button
               type="button"
-              onClick={startNewChat}
+              onClick={() => void startNewChat()}
               className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
             >
               + New
             </button>
           </div>
 
-          <div className="mt-3 flex-1 space-y-1 overflow-y-auto pr-1">
+          <div className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
             {conversations.length === 0 ? (
-              <p className="text-xs text-stone-500 py-3">No chats yet. Start ordering below.</p>
+              <p className="py-3 text-xs text-stone-500">No chats yet. Start ordering with Genie.</p>
             ) : (
               conversations.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => void openConversation(c.id)}
-                  className={`w-full rounded-xl px-3 py-2 text-left text-xs transition-colors ${
+                  className={`w-full rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
                     activeId === c.id
                       ? 'bg-brand-50 font-semibold text-brand-700'
                       : 'text-stone-700 hover:bg-stone-100'
                   }`}
                 >
                   <p className="truncate">{c.title || 'Order chat'}</p>
-                  <p className="text-[10px] text-stone-500">{c.confirmationState}</p>
+                  <p className="mt-0.5 text-[10px] font-normal text-stone-500">
+                    {getFriendlyStateLabel(c.confirmationState)}
+                  </p>
                 </button>
               ))
             )}
           </div>
 
-          <div className="mt-3 space-y-1 border-t border-stone-200 pt-3 text-xs">
-            <Link href="/restaurants" className="block rounded-lg px-2.5 py-1.5 text-stone-700 hover:bg-stone-100">
+          <div className="mt-2 shrink-0 space-y-0.5 border-t border-stone-200 pt-2.5 text-xs">
+            <Link
+              href="/restaurants"
+              className="block rounded-lg px-2.5 py-1.5 text-stone-700 hover:bg-stone-100"
+            >
               Explore restaurants
             </Link>
-            <Link href="/orders" className="block rounded-lg px-2.5 py-1.5 text-stone-700 hover:bg-stone-100">
-              Orders &amp; tracking
+            <Link
+              href="/orders"
+              className="block rounded-lg px-2.5 py-1.5 text-stone-700 hover:bg-stone-100"
+            >
+              Orders &amp; live tracking
             </Link>
-            <Link href="/profile" className="block rounded-lg px-2.5 py-1.5 text-stone-700 hover:bg-stone-100">
+            <Link
+              href="/profile"
+              className="block rounded-lg px-2.5 py-1.5 text-stone-700 hover:bg-stone-100"
+            >
               Dietary preferences
             </Link>
           </div>
         </aside>
 
         {/* Central Chat Workspace */}
-        <section className="tg-card flex flex-col overflow-hidden lg:col-span-6 h-[70vh] lg:h-full">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 px-5 py-3">
+        <section className="tg-card flex min-h-[500px] min-w-0 flex-col overflow-hidden lg:col-span-6 lg:min-h-0">
+          {/* Header */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-stone-200 px-4 py-2.5">
             <div className="min-w-0">
-              <h1 className="text-sm font-bold text-ink truncate">Genie Assistant</h1>
-              <p className="text-[11px] text-stone-500 truncate">
-                {user.profile?.city} · {user.profile?.diet} · budget ₹{user.profile?.defaultBudgetRupees}
+              <h1 className="truncate text-sm font-bold text-ink">Genie Assistant</h1>
+              <p className="truncate text-[11px] text-stone-500">
+                {user.profile?.city} · {displayedDiet} ·{' '}
+                {isStricterConvBudget
+                  ? `Active budget ₹${effectiveBudgetRupees} (Profile ₹${profileBudgetRupees})`
+                  : `Budget ₹${effectiveBudgetRupees}`}
               </p>
             </div>
-            <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-0.5 text-[10px] font-semibold text-stone-700">
-              {confirmationState}
-            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${STATE_BADGE_CLASSES[confirmationState]}`}
+              >
+                {getFriendlyStateLabel(confirmationState)}
+              </span>
+              <button
+                type="button"
+                aria-expanded={devOpen}
+                onClick={() => setDevOpen((prev) => !prev)}
+                className="rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-stone-600 hover:bg-stone-50"
+              >
+                {devOpen ? 'Hide details' : 'Developer details'}
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          {/* Collapsible Developer Details Panel */}
+          {devOpen && (
+            <div className="shrink-0 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-[11px] text-stone-700">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  <strong className="text-ink">State:</strong>{' '}
+                  <code className="font-mono">{confirmationState}</code>
+                </span>
+                <span>
+                  <strong className="text-ink">Cart v:</strong>{' '}
+                  <code className="font-mono">{cart?.version ?? 1}</code>
+                </span>
+                {lastUsage && (
+                  <>
+                    <span>
+                      <strong className="text-ink">Model:</strong>{' '}
+                      <code className="font-mono">{lastUsage.model}</code>
+                    </span>
+                    <span>
+                      <strong className="text-ink">Tokens:</strong>{' '}
+                      <code className="font-mono">{lastUsage.totalTokens}</code> (
+                      {lastUsage.promptTokens}p/{lastUsage.completionTokens}c)
+                    </span>
+                    <span>
+                      <strong className="text-ink">Latency:</strong>{' '}
+                      <code className="font-mono">{(lastUsage.latencyMs / 1000).toFixed(2)}s</code>
+                    </span>
+                  </>
+                )}
+              </div>
+              {lastTraces.length > 0 && (
+                <ul className="mt-2 space-y-0.5 border-t border-stone-200 pt-1.5">
+                  {lastTraces.map((t, i) => (
+                    <li key={`${t.toolName}-${i}`} className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-ink">{t.toolName}</span>
+                      <span className={t.success ? 'text-ok font-medium' : 'text-danger font-medium'}>
+                        {t.success ? 'ok' : t.errorCode ?? 'error'} · {t.durationMs}ms
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Scrollable Messages Area */}
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
             {messages.length === 0 && !streaming && (
-              <div className="space-y-4 py-8 text-center">
-                <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-base font-bold text-brand-600 border border-brand-100">
+              <div className="flex h-full flex-col items-center justify-center space-y-4 py-6 text-center">
+                <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-brand-100 bg-brand-50 text-sm font-bold text-brand-600">
                   TG
                 </div>
-                <div>
+                <div className="max-w-md">
                   <h2 className="text-base font-bold text-ink">What are you craving today?</h2>
-                  <p className="mt-1 text-xs text-stone-500">
-                    Real MCP tools enforce your diet, listed allergens, and budget. Simulated orders only.
+                  <p className="mt-1 text-xs leading-relaxed text-stone-500">
+                    Genie searches the live catalogue while enforcing your diet, listed allergen
+                    exclusions, and budget. Simulated orders only.
                   </p>
                 </div>
-                <div className="flex flex-wrap justify-center gap-2">
+                <div className="flex max-w-lg flex-wrap justify-center gap-2">
                   {STARTER_PROMPTS.map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
                       onClick={() => void sendMessage(prompt)}
-                      className="rounded-full border border-stone-200 bg-canvas px-3.5 py-1.5 text-xs text-stone-700 transition-colors hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700"
+                      className="rounded-full border border-stone-200 bg-canvas px-3 py-1.5 text-xs text-stone-700 transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
                     >
                       {prompt}
                     </button>
@@ -664,70 +1028,33 @@ export default function GeniePage() {
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                className={`flex min-w-0 flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
-                {msg.toolTrace && msg.toolTrace.length > 0 && (
-                  <ToolTraceAccordion traces={msg.toolTrace} />
-                )}
                 <div
-                  className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                  className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm ${
                     msg.role === 'user'
-                      ? 'bg-brand-600 text-white'
+                      ? 'bg-brand-600 text-white whitespace-pre-wrap leading-relaxed'
                       : 'border border-stone-200/80 bg-canvas text-ink'
                   }`}
                 >
-                  {msg.content}
+                  {msg.role === 'assistant' ? (
+                    <SafeMarkdown content={msg.content} />
+                  ) : (
+                    msg.content
+                  )}
                 </div>
+
+                {msg.role === 'assistant' && msg.recommendations && msg.recommendations.length > 0 && (
+                  <RecommendationGrid
+                    items={msg.recommendations}
+                    cart={cart}
+                    effectiveBudgetRupees={effectiveBudgetRupees}
+                    addingDishId={addingDishId}
+                    onAdd={(rec) => void handleQuickAdd(rec)}
+                  />
+                )}
               </div>
             ))}
-
-            {recommendations.length > 0 && !streaming && (
-              <div className="space-y-2 pt-1">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-                  From MCP Catalogue (listed allergen info)
-                </p>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {recommendations.slice(0, 4).map((rec) => (
-                    <div
-                      key={rec.dishId}
-                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-stone-200 bg-white p-3"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <CuisineIcon cuisine={rec.cuisine} />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold text-ink">{rec.dishName}</p>
-                          <p className="truncate text-[11px] text-stone-500">
-                            {rec.restaurantName} · {rec.cuisine}
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-stone-600">
-                            <DietDot vegType={rec.vegType} jainFriendly={rec.jainFriendly} />
-                            <span>Spice {rec.spiceLevel}/5</span>
-                            <span>~{rec.etaMinutes}m</span>
-                            {rec.rating !== null && <span>{rec.rating.toFixed(1)}★</span>}
-                          </div>
-                          {rec.allergens.length > 0 && (
-                            <p className="mt-1 text-[10px] text-amber-800">
-                              Listed allergens: {rec.allergens.join(', ')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 border-t border-stone-100 pt-2">
-                        <span className="text-xs font-bold text-ink">₹{rec.priceRupees.toFixed(0)}</span>
-                        <button
-                          type="button"
-                          disabled={addingDishId === rec.dishId}
-                          onClick={() => void handleQuickAdd(rec)}
-                          className="rounded-lg bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-                        >
-                          {addingDishId === rec.dishId ? 'Adding…' : 'Add'}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {streaming && (
               <div className="flex flex-col items-start space-y-1.5">
@@ -740,11 +1067,13 @@ export default function GeniePage() {
                   </span>
                 ))}
                 {streamingText ? (
-                  <div className="max-w-[90%] whitespace-pre-wrap rounded-2xl border border-stone-200/80 bg-canvas px-4 py-2.5 text-sm text-ink">
-                    {streamingText}
+                  <div className="max-w-[92%] rounded-2xl border border-stone-200/80 bg-canvas px-3.5 py-2.5 text-sm text-ink">
+                    <SafeMarkdown content={streamingText} />
                   </div>
                 ) : (
-                  <p className="text-xs text-stone-500">Thinking…</p>
+                  <p className="text-xs text-stone-500">
+                    {previewBusy ? 'Preparing your order preview…' : 'Thinking…'}
+                  </p>
                 )}
               </div>
             )}
@@ -768,10 +1097,10 @@ export default function GeniePage() {
                 <div
                   role="region"
                   aria-label="Order confirmation"
-                  className={`rounded-2xl border p-4 text-xs space-y-2.5 ${
+                  className={`space-y-2.5 rounded-2xl border p-3.5 text-xs ${
                     confirmationState === 'AWAITING_HIGH_VALUE_CONFIRMATION'
                       ? 'border-amber-400 bg-amber-50'
-                      : 'border-brand-300 bg-brand-50/70'
+                      : 'border-brand-300 bg-brand-50/60'
                   }`}
                 >
                   <p className="text-sm font-bold text-ink">
@@ -781,11 +1110,12 @@ export default function GeniePage() {
                   </p>
                   <p className="text-stone-700">
                     <strong>{pendingPreview.restaurant.name}</strong> · Total{' '}
-                    <strong>₹{pendingPreview.totalRupees.toFixed(2)}</strong> · Simulated ETA{' '}
+                    <strong>₹{pendingPreview.totalRupees.toFixed(2)}</strong> · Active budget{' '}
+                    <strong>₹{effectiveBudgetRupees}</strong> · Simulated ETA{' '}
                     <strong>{pendingPreview.etaMinutes} min</strong>
                   </p>
                   <p className="text-[11px] text-stone-600">
-                    Profile applied: {pendingPreview.dietSnapshot}
+                    Safety checks applied: {pendingPreview.dietSnapshot}
                     {pendingPreview.allergensSnapshot.length
                       ? ` · excluding listed ${pendingPreview.allergensSnapshot.join(', ')}`
                       : ''}
@@ -838,7 +1168,8 @@ export default function GeniePage() {
             <div ref={bottomRef} />
           </div>
 
-          <form onSubmit={handleSubmit} className="border-t border-stone-200 bg-white p-3 space-y-1.5">
+          {/* Sticky Composer */}
+          <form onSubmit={handleSubmit} className="shrink-0 border-t border-stone-200 bg-white p-2.5">
             <div className="flex gap-2">
               <input
                 type="text"
@@ -853,12 +1184,11 @@ export default function GeniePage() {
               <button
                 type="submit"
                 disabled={streaming || !input.trim()}
-                className="tg-btn-primary shrink-0 px-5 py-2"
+                className="tg-btn-primary shrink-0 px-4 py-2"
               >
                 Send
               </button>
             </div>
-            {usageNote && <p className="text-[10px] text-stone-400 text-right">{usageNote}</p>}
           </form>
         </section>
 
@@ -866,7 +1196,7 @@ export default function GeniePage() {
         <aside
           className={`${
             cartDrawerOpen ? 'block' : 'hidden'
-          } tg-card p-4 lg:col-span-3 lg:block lg:h-full overflow-y-auto`}
+          } tg-card min-h-0 min-w-0 p-3.5 lg:col-span-3 lg:flex lg:flex-col lg:overflow-hidden`}
         >
           {CartPanelContent}
         </aside>

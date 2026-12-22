@@ -102,6 +102,40 @@ export function createAgentRouter(
   });
 
   router.post(
+    '/agent/conversations/:conversationId/preview',
+    requireAuth,
+    chatRateLimiter,
+    async (req, res) => {
+      const conversationId = conversationIdParamSchema.parse(req.params.conversationId);
+      const bearerToken = extractBearerToken(req.headers.authorization);
+
+      initSse(res);
+
+      try {
+        await agentService.runDeterministicPreview({
+          userId: req.auth!.userId,
+          conversationId,
+          bearerToken,
+          emit: (event) => sendSseEvent(res, event),
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to preview your order right now.';
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : 'PREVIEW_ERROR';
+        sendSseEvent(res, { type: 'error', code, message, recoverable: true });
+        sendSseEvent(res, { type: 'done', confirmationState: 'CART_READY' });
+      } finally {
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+    },
+  );
+
+  router.post(
     '/agent/conversations/:conversationId/confirm',
     requireAuth,
     chatRateLimiter,

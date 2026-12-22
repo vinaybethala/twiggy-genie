@@ -193,6 +193,45 @@ export function classifyUserConfirmationReply(text: string): 'confirm' | 'cancel
 }
 
 /**
+ * Classifies unambiguous zero-LLM intents that map directly to a single
+ * authenticated MCP tool call (saves tokens and eliminates unnecessary latency).
+ * Anything ambiguous or involving search/multi-step editing returns 'none'.
+ */
+export function classifyDeterministicAction(
+  text: string,
+): 'preview' | 'view_cart' | 'track_order' | 'none' {
+  const cleaned = text.trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
+
+  if (
+    /^(?:please\s+)?(?:preview|review)\s+(?:my\s+)?(?:current\s+)?(?:order|cart)$/.test(cleaned) ||
+    /^(?:order\s+preview|show\s+(?:my\s+)?order\s+preview|checkout|ready\s+to\s+order|prepare\s+(?:my\s+)?order)$/.test(
+      cleaned,
+    )
+  ) {
+    return 'preview';
+  }
+
+  if (
+    /^(?:please\s+)?(?:view|show|check)\s+(?:my\s+)?(?:current\s+)?cart(?:\s+and\s+total)?$/.test(
+      cleaned,
+    ) ||
+    /^(?:what(?:'s|\s+is)\s+in\s+my\s+cart|cart\s+total|my\s+cart)$/.test(cleaned)
+  ) {
+    return 'view_cart';
+  }
+
+  if (
+    /^(?:please\s+)?(?:track\s+(?:my\s+)?(?:latest\s+)?order|where\s+is\s+my\s+order|order\s+status|status\s+of\s+my\s+order)$/.test(
+      cleaned,
+    )
+  ) {
+    return 'track_order';
+  }
+
+  return 'none';
+}
+
+/**
  * Trims verbose MCP tool outputs before sending back to the LLM to stay
  * lightweight on free-tier token quotas, and ALWAYS strips raw confirmation tokens.
  */

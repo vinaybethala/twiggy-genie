@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import { ApiClientError, apiClient, setStoredToken } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { ApiClientError, apiClient } from '@/lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { setSession } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -29,9 +31,8 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const response = await apiClient.login({ email: email.trim(), password });
-      setStoredToken(response.token);
+      setSession(response.token, response.user);
       router.push('/genie');
-      router.refresh();
     } catch (err) {
       setError(
         err instanceof ApiClientError

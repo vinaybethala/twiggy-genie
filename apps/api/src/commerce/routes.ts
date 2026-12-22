@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import {
   addCartItemSchema,
   confirmHighValueSchema,
+  conversationIdParamSchema,
   dishIdParamSchema,
   ERROR_CODES,
   listOrdersQuerySchema,
@@ -84,7 +85,11 @@ export function createCommerceRouter(
       }
       explicitBudget = parsed;
     }
-    const cart = await cartService.getCart(req.auth!.userId, explicitBudget);
+    const conversationId =
+      typeof req.query.conversationId === 'string' && req.query.conversationId.trim()
+        ? conversationIdParamSchema.parse(req.query.conversationId)
+        : undefined;
+    const cart = await cartService.getCart(req.auth!.userId, explicitBudget, conversationId);
     res.status(200).json({ cart });
   });
 
@@ -103,12 +108,20 @@ export function createCommerceRouter(
 
   router.delete('/cart/items/:dishId', requireAuth, async (req, res) => {
     const dishId = dishIdParamSchema.parse(req.params.dishId);
-    const cart = await cartService.removeCartItem(req.auth!.userId, dishId);
+    const conversationId =
+      typeof req.query.conversationId === 'string' && req.query.conversationId.trim()
+        ? conversationIdParamSchema.parse(req.query.conversationId)
+        : undefined;
+    const cart = await cartService.removeCartItem(req.auth!.userId, dishId, conversationId);
     res.status(200).json({ cart });
   });
 
   router.delete('/cart', requireAuth, async (req, res) => {
-    const cart = await cartService.clearCart(req.auth!.userId);
+    const conversationId =
+      typeof req.query.conversationId === 'string' && req.query.conversationId.trim()
+        ? conversationIdParamSchema.parse(req.query.conversationId)
+        : undefined;
+    const cart = await cartService.clearCart(req.auth!.userId, conversationId);
     res.status(200).json({ cart });
   });
 
