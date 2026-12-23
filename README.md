@@ -97,11 +97,11 @@ Identical prompt on `gemini-3.5-flash-lite` via `npm run agent:smoke`:
 
 See full report in [`evals/results/EVALUATION_REPORT.md`](evals/results/EVALUATION_REPORT.md).
 
-- **Official intents (`#1..#25` of 40, covering all 13 unique intent texts):** **`24 / 25` raw passed (`96.0%`)**, `0` constraint violations, `0` unauthorized orders, `0` blocked (`1` regex false negative on `#24` fixed with regression test; raw artifact preserved).
-- **Supplementary direct-MCP suite (`npm run eval:mcp`):** **`17 / 17 PASSED`**.
-- **Latency (`#1..#25`):** avg `13.7 s` · p50 `8.0 s` · p95 `36.1 s` · avg `1.68` tool calls/task.
-- **Tokens (`#1..#25`):** `106,355` prompt + `4,664` completion = `111,019` total (free-tier Gemini; billed cost unavailable).
-- **Perf optimization (Phase 4 → Phase 5 `agent:smoke`):** `6,023 → 3,143` tokens (**−47.8%**), `14.4 s → 5.76 s` (**−60.0%**).
+- **Official intents (`#1..#40` of 40, full dataset executed live):** **`39 / 40` raw first-pass (`97.5%`) → `40 / 40` after `#24` assertion regex fix re-run (`100.0%`)**, `0` constraint violations, `0` unauthorized orders, `0` blocked (raw artifact `official-batch2-v1.json` preserved unmodified).
+- **Supplementary direct-MCP suite (`npm run eval:mcp`):** **`17 / 17 PASSED`** (`2026-12-23`).
+- **Latency (`#1..#40` after fix):** avg `12.9 s` · p50 `9.1 s` · p95 `31.0 s` · avg `1.63` tool calls/task.
+- **Tokens (`#1..#40` after fix):** `162,157` prompt + `7,541` completion = `169,698` total (free-tier Gemini; billed cost unavailable).
+- **Perf optimization (Phase 4 → Phase 5 `agent:smoke`):** `6,023 → 3,143` tokens (**−47.8%**), `14.4 s → 5.76 s` (**−60.0%**); deterministic order preview `6 calls / 13,375 tokens / 27.8 s` → **`1 call / 0 tokens / 1.7–2.9 s`**.
 
 ## Competition Requirements Checklist
 
@@ -111,8 +111,8 @@ See full report in [`evals/results/EVALUATION_REPORT.md`](evals/results/EVALUATI
 - [x] Exact 8 mandatory MCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`)
 - [x] Deterministic diet, allergen, closed-restaurant, budget, and confirmation guardrails
 - [x] Genie AI streaming web app (`/genie`) with free-tier Gemini (`gemini-3.5-flash-lite`)
-- [x] Tool trace accordion (G1), preference memory (G2), live SSE order tracking (G3)
-- [x] Reproducible eval runner (`eval:mcp`, `eval:smoke`, `eval:official`) with 25+ live cases verified
+- [x] Tool trace accordion (G1), preference memory + past-order usual/favourite lookup (G2), live SSE order tracking (G3)
+- [x] Reproducible eval runner (`eval:mcp`, `eval:smoke`, `eval:official`) with **all 40/40 official intents executed live**
 - [x] Zero-cost bonus features (Phase 6.5): browser-native Voice Ordering (`SpeechRecognition` + `speechSynthesis`), Hinglish conversational support (`en-IN` / `hi-IN` / `te-IN`), and deterministic Time-of-Day food suggestions (`GET /api/restaurants/suggestions`)
 - [ ] Optional isolated `TEST_DATABASE_URL` branch for 8 destructive Vitest DB integration tests
 - [ ] Interactive browser screenshots (blocked: Chrome remote debugging disabled locally)
@@ -130,8 +130,7 @@ Built collaboratively with AI assistance (Antigravity); see [`docs/AI_USAGE_LOG.
 
 ## Known Limitations
 
-- `TEST_DATABASE_URL` is not configured yet, so 8 real-DB Vitest integration tests remain skipped.
-- Intents `#26..#40` were not executed in the Phase 6 batch to stay conservative on free-tier Gemini quota (resumable via `npm run eval:official`).
-- Interactive Chrome DevTools screenshot verification was blocked because remote debugging (`chrome://inspect/#remote-debugging`) is not enabled on the host machine.
+- `TEST_DATABASE_URL` is intentionally not configured, so 8 destructive real-DB Vitest integration tests remain skipped to protect the primary Neon database.
+- Interactive Chrome DevTools screenshot verification and physical microphone/speaker testing were blocked in this headless environment (`DevToolsActivePort` not enabled).
 - `npm audit --omit=dev`: 0 critical advisories; 6 high / 1 moderate transitive advisories remain (`prisma` CLI deps, `next@15` bundled `postcss`, `zod@3.25`).
 - All orders, payments, and delivery ETAs are simulated.

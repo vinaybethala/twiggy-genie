@@ -1,0 +1,60 @@
+{
+  "runId": "official-rerun24-v1",
+  "mode": "official",
+  "baseUrl": "http://localhost:4000",
+  "startedAt": "2026-12-23T08:55:47.232Z",
+  "updatedAt": "2026-12-23T08:55:55.906Z",
+  "model": "gemini-3.5-flash-lite",
+  "billingNote": "Free-tier Gemini API configuration (verify in Google AI Studio)",
+  "cases": [
+    {
+      "id": 24,
+      "city": "Chennai",
+      "diet": "veg",
+      "allergens": [
+        "soy"
+      ],
+      "budget": null,
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 8673,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 2464,
+      "completionTokens": 98,
+      "totalTokens": 2562,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "No matching Chinese vegetarian restaurants or dishes were found in Chennai within your ₹500 budget that strictly avoid soy. Would you like to try a different cuisine (like South Indian or North Indian) or adjust your bud"
+    }
+  ],
+  "metrics": {
+    "totalOfficialIntents": 40,
+    "executed": 1,
+    "passed": 1,
+    "failed": 0,
+    "blocked": 0,
+    "notRun": 39,
+    "coveragePct": 2.5,
+    "successRateExecutedPct": 100,
+    "fullSuiteSuccessPct": 2.5,
+    "constraintViolations": 0,
+    "unauthorizedOrders": 0,
+    "avgToolCalls": 1,
+    "avgLatencyMs": 8673,
+    "medianLatencyMs": 8673,
+    "p95LatencyMs": 8673,
+    "promptTokens": 2464,
+    "completionTokens": 98,
+    "totalTokens": 2562,
+    "actualBilledCostUsd": null
+  }
+}

@@ -156,3 +156,15 @@ This log records actual AI assistance used during development, what was generate
   - `apps/web/src/app/genie/page.tsx` (compact mic, voice controls, per-message Speak/Stop, interim listening banner, time-of-day cards strip, Hinglish starter prompt).
   - `apps/api/tests/phase65-bonus.test.ts` (unit tests for Hinglish, meal periods, and Markdown-to-speech sanitizer).
 - **Zero-cost constraint:** ₹0 — zero paid speech, translation, or LLM extras added.
+
+## Phase 6 (Final Hardening & 40/40 Official Evaluations)
+
+- **Date:** 2026-12-23
+- **Assistant:** Antigravity (AI coding assistant)
+- **Added:** Past-order preference memory (`apps/api/src/commerce/preference-memory.ts`, `GET /api/orders/preferences`, deterministic agent route, `apps/api/tests/phase6-preferences.test.ts`).
+- **Live evaluations executed:**
+  - `npm run eval:mcp`: **`17 / 17 PASSED`**.
+  - `official-batch3-v1` (`#26..#40`): **`15 / 15 PASSED`** (`0` violations, `0` unauthorized orders).
+  - `official-rerun24-v1` (`#24` after regex fix): **`PASSED`**.
+  - Combined `40 / 40` official intents (`evals/results/official-combined-40.{json,csv}`): **`39 / 40` raw (`97.5%`) → `40 / 40` after `#24` fix re-run (`100.0%`)**, `0` constraint violations, `0` unauthorized orders, `169,698` total tokens (`gemini-3.5-flash-lite` free tier).
+- **Offline verification:** `validate:dataset` VALID (`0` errors), `typecheck` PASS, `lint` PASS (`0` errors), `npm test` `52 passed | 8 skipped (60)`, `build:api` PASS, Git history secret scan clean (`0` real secrets).

@@ -140,6 +140,7 @@ stateDiagram-v2
   - **Privacy & Compatibility:** Audio processing occurs inside the user's browser engine (Chrome/Edge best support); no raw audio is stored or uploaded to Twiggy Genie servers. Firefox/unsupported browsers and denied permissions fall back cleanly to text chat.
 - **Hinglish Support:** Extends deterministic extraction (`intent-guards.ts`) and prompt v1.2.0 (`prompt.ts`) so mixed Hindi/English requests reuse the exact same `/mcp` tools and safety guardrails with zero translation APIs.
 - **Time-of-Day Suggestions:** `GET /api/restaurants/suggestions` maps the client's local hour/minute deterministically to Breakfast / Lunch / Evening Snacks / Dinner using only verified cuisines from `data/restaurants.json`, executing through `searchService.searchRestaurants` with zero LLM calls.
+- **Past-Order Preference Memory (G2):** `GET /api/orders/preferences` and the deterministic `'preference_memory'` route in `agent/service.ts` summarize the user's real non-cancelled order history (favourite restaurant, most-ordered dishes), **revalidating every dish** against current diet, allergens, budget, and `isOpen`, and never auto-placing previous orders.
 
 ## Error Codes
 

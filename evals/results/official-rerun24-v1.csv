@@ -1,0 +1,2 @@
+id,city,diet,allergens,budget,status,latency_ms,tool_calls,total_tokens,confirmation_state,order_count,violations
+24,Chennai,veg,"soy",,passed,8673,1,2562,IDLE,0,""

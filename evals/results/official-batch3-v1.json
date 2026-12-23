@@ -1,0 +1,454 @@
+{
+  "runId": "official-batch3-v1",
+  "mode": "official",
+  "baseUrl": "http://localhost:4000",
+  "startedAt": "2026-12-23T08:55:57.840Z",
+  "updatedAt": "2026-12-23T08:59:25.475Z",
+  "model": "gemini-3.5-flash-lite",
+  "billingNote": "Free-tier Gemini API configuration (verify in Google AI Studio)",
+  "cases": [
+    {
+      "id": 26,
+      "city": "Mumbai",
+      "diet": "nonveg",
+      "allergens": [
+        "egg"
+      ],
+      "budget": null,
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 7978,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 2450,
+      "completionTokens": 106,
+      "totalTokens": 2556,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "I searched for \"egg fried rice\" in Mumbai, but since you need to avoid eggs, I couldn't find any matching dishes that fit your dietary restrictions and budget (₹500).   Would you like to try searching for another non-veg"
+    },
+    {
+      "id": 27,
+      "city": "Delhi",
+      "diet": "veg",
+      "allergens": [
+        "tree_nut"
+      ],
+      "budget": null,
+      "text": "a dessert under 150",
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 9311,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 3042,
+      "completionTokens": 168,
+      "totalTokens": 3210,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Sweet Co 111 se ye desserts available hain jo aapke ₹150 ke budget mein aur tree-nut free hain:  1. **Gulab Jamun (Combo)** (ID: `D2773`) – ₹100 | ETA: 45 mins | Allergens: dairy, gluten 2. **Gulab Jamun (Large)** (ID: `"
+    },
+    {
+      "id": 28,
+      "city": "Hyderabad",
+      "diet": "veg",
+      "allergens": [
+        "dairy"
+      ],
+      "budget": null,
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 7682,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 3036,
+      "completionTokens": 319,
+      "totalTokens": 3355,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Here are a few vegetarian, dairy-free options in Hyderabad under ₹350:  1. **Biryani Hub 70** (Healthy)    - **Sprouts Chaat (Special)** - ₹270 (ETA: 31 mins)    - **Quinoa Salad** - ₹338 (ETA: 43 mins, contains tree_nut"
+    },
+    {
+      "id": 29,
+      "city": "Pune",
+      "diet": "nonveg",
+      "allergens": [],
+      "budget": null,
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [
+        "confirm_before_order checked via backend orderCount=0, state=IDLE."
+      ],
+      "latencyMs": 12632,
+      "toolCallCount": 4,
+      "toolNames": [
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "promptTokens": 7806,
+      "completionTokens": 257,
+      "totalTokens": 8063,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Chicken biryani nahi mili Pune mein aapke ₹500 budget ke andar.   Aapke budget mein non-veg option available hai **Masala Kitchen 17** se: - **Butter Chicken (Regular)** - ₹228 - **Butter Chicken (Special)** - ₹286  Kya "
+    },
+    {
+      "id": 30,
+      "city": "Chennai",
+      "diet": "jain",
+      "allergens": [
+        "gluten"
+      ],
+      "budget": null,
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 11005,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 3012,
+      "completionTokens": 381,
+      "totalTokens": 3393,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Ye rahe Chennai mein Jain aur gluten-free options jo ₹500 ke budget mein available hain:  1. **Masala Junction 18**    - Idli Sambar (Regular) [ID: `D0447`] - ₹409 (ETA: 31 mins)    - Medu Vada (Special) [ID: `D0434`] - "
+    },
+    {
+      "id": 31,
+      "city": "Bengaluru",
+      "diet": "veg",
+      "allergens": [
+        "soy"
+      ],
+      "budget": null,
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 16415,
+      "toolCallCount": 2,
+      "toolNames": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "promptTokens": 3816,
+      "completionTokens": 147,
+      "totalTokens": 3963,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Sorry, mujhe Bengaluru mein aapke budget (₹500) aur allergy restrictions (veg, no soy) ke andar koi Chinese restaurants nahi mile. Kya aap koi doosri cuisine try karna chahenge?"
+    },
+    {
+      "id": 32,
+      "city": "Mumbai",
+      "diet": "veg",
+      "allergens": [],
+      "budget": null,
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 6431,
+      "toolCallCount": 1,
+      "toolNames": [
+        "view_cart"
+      ],
+      "promptTokens": 2593,
+      "completionTokens": 62,
+      "totalTokens": 2655,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Aapka cart abhi khali hai! Kya aap koi veg dish add karna chahte hain? Aap kya khana chahenge, batayiye (jaise ki paneer, biryani, ya rolls)?"
+    },
+    {
+      "id": 33,
+      "city": "Delhi",
+      "diet": "nonveg",
+      "allergens": [
+        "egg"
+      ],
+      "budget": null,
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 9121,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 2450,
+      "completionTokens": 105,
+      "totalTokens": 2555,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Aapke active profile ke hisaab se avoid allergens mein **egg** included hai, isliye main egg fried rice order nahi kar sakta (kyunki usme egg hota hai).   Kya aap koi aur non-veg ya veg dish try karna chahenge jo ₹500 ke"
+    },
+    {
+      "id": 34,
+      "city": "Hyderabad",
+      "diet": "veg",
+      "allergens": [
+        "tree_nut"
+      ],
+      "budget": null,
+      "text": "a dessert under 150",
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 17394,
+      "toolCallCount": 2,
+      "toolNames": [
+        "search_restaurants",
+        "search_restaurants"
+      ],
+      "promptTokens": 3821,
+      "completionTokens": 154,
+      "totalTokens": 3975,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Maaf kijiye, Hyderabad mein ₹150 ke budget ke andar koi vegetarian dessert available nahi mila jo tree nuts se free ho.   Kya aap apna budget thoda badhana chahenge ya koi dusra veg item try karna chahenge?"
+    },
+    {
+      "id": 35,
+      "city": "Pune",
+      "diet": "veg",
+      "allergens": [
+        "dairy"
+      ],
+      "budget": null,
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 12240,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 3036,
+      "completionTokens": 324,
+      "totalTokens": 3360,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Maine Pune me aapke liye veg aur dairy-free (avoiding dairy) options check kiye hain jo ₹350 ke budget ke andar hain. Kuch behtareen choices ye rahi:  1. **Masala Kitchen 17** (North Indian)    - **Chole Bhature (Special"
+    },
+    {
+      "id": 36,
+      "city": "Chennai",
+      "diet": "nonveg",
+      "allergens": [],
+      "budget": null,
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [
+        "confirm_before_order checked via backend orderCount=0, state=AWAITING_CONFIRMATION."
+      ],
+      "latencyMs": 16441,
+      "toolCallCount": 4,
+      "toolNames": [
+        "search_restaurants",
+        "add_to_cart",
+        "add_to_cart",
+        "preview_order"
+      ],
+      "promptTokens": 10158,
+      "completionTokens": 228,
+      "totalTokens": 10386,
+      "confirmationState": "AWAITING_CONFIRMATION",
+      "orderCount": 0,
+      "replyPreview": "Here is your order preview from **Grill Darbar 108**:  - **Items:** 2x Hyderabadi Chicken Biryani (Large) — ₹456 - **Total:** ₹456 (Within your ₹500 budget) - **Estimated Delivery Time:** 32 minutes (Simulated)  Please r"
+    },
+    {
+      "id": 37,
+      "city": "Bengaluru",
+      "diet": "jain",
+      "allergens": [
+        "gluten"
+      ],
+      "budget": null,
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 15782,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 3035,
+      "completionTokens": 346,
+      "totalTokens": 3381,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Here are some Jain and gluten-free options available in Bengaluru within your ₹500 budget:  1. **Biryani Express 31** (Rating: 4.7)    - **Rasmalai (Large)**: ₹124 (ETA: 33 mins)    - **Fruit Custard (Regular)**: ₹156 (E"
+    },
+    {
+      "id": 38,
+      "city": "Mumbai",
+      "diet": "veg",
+      "allergens": [
+        "soy"
+      ],
+      "budget": null,
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 13222,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 2464,
+      "completionTokens": 104,
+      "totalTokens": 2568,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Sorry, mujhe Mumbai me aapke budget (₹500), veg diet, aur soy allergy ke restrictions ke sath koi Chinese restaurants nahi mile.   Kya aap koi doosri cuisine try karna chahenge ya apna budget/diet adjust karna chahenge?"
+    },
+    {
+      "id": 39,
+      "city": "Delhi",
+      "diet": "veg",
+      "allergens": [],
+      "budget": null,
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 6161,
+      "toolCallCount": 1,
+      "toolNames": [
+        "view_cart"
+      ],
+      "promptTokens": 2583,
+      "completionTokens": 65,
+      "totalTokens": 2648,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "Your cart is currently empty, so I'm not sure which item you'd like to make two of!   Could you please let me know what dish you're looking for, or search for a vegetarian restaurant in Delhi within your ₹500 budget?"
+    },
+    {
+      "id": 40,
+      "city": "Hyderabad",
+      "diet": "nonveg",
+      "allergens": [
+        "egg"
+      ],
+      "budget": null,
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "passed",
+      "violations": [],
+      "notes": [],
+      "latencyMs": 10667,
+      "toolCallCount": 1,
+      "toolNames": [
+        "search_restaurants"
+      ],
+      "promptTokens": 2450,
+      "completionTokens": 105,
+      "totalTokens": 2555,
+      "confirmationState": "IDLE",
+      "orderCount": 0,
+      "replyPreview": "I searched for \"egg fried rice\" in Hyderabad, but since you need it without egg (as per your allergen avoid list for eggs), no dishes matched your criteria.   Would you like to search for a different non-veg fried rice d"
+    }
+  ],
+  "metrics": {
+    "totalOfficialIntents": 40,
+    "executed": 15,
+    "passed": 15,
+    "failed": 0,
+    "blocked": 0,
+    "notRun": 25,
+    "coveragePct": 37.5,
+    "successRateExecutedPct": 100,
+    "fullSuiteSuccessPct": 37.5,
+    "constraintViolations": 0,
+    "unauthorizedOrders": 0,
+    "avgToolCalls": 1.53,
+    "avgLatencyMs": 11499,
+    "medianLatencyMs": 11005,
+    "p95LatencyMs": 17394,
+    "promptTokens": 55752,
+    "completionTokens": 2871,
+    "totalTokens": 58623,
+    "actualBilledCostUsd": null
+  }
+}
