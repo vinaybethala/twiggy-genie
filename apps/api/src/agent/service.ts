@@ -458,8 +458,18 @@ export function createAgentService(deps: AgentServiceDeps) {
       try {
         mcp = await openMcp({ mcpUrl, bearerToken });
         let finalToken = stage1Token;
+        const latestProfile = prisma.profile?.findUnique
+          ? await prisma.profile.findUnique({
+              where: { userId },
+              select: { defaultBudgetPaise: true },
+            })
+          : null;
+        const cappedBudgetPaise =
+          conv.activeBudgetPaise !== null && latestProfile
+            ? Math.min(latestProfile.defaultBudgetPaise, conv.activeBudgetPaise)
+            : conv.activeBudgetPaise;
         const activeBudgetRupees =
-          conv.activeBudgetPaise !== null ? Math.floor(conv.activeBudgetPaise / 100) : undefined;
+          cappedBudgetPaise !== null ? Math.floor(cappedBudgetPaise / 100) : undefined;
 
         if (conv.pendingRequiresHighValue) {
           const t0 = Date.now();

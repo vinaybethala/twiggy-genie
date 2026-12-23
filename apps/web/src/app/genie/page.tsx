@@ -64,12 +64,46 @@ function getFriendlyStateLabel(state: ConfirmationState): string {
   return STATE_LABELS[state] ?? 'Ready to help';
 }
 
+function getReadableToolSummary(traces: ToolTraceDto[]): string[] {
+  const map: Readonly<Record<string, string>> = {
+    search_restaurants: 'Searched restaurants',
+    get_menu: 'Checked menu',
+    add_to_cart: 'Updated cart',
+    view_cart: 'Checked cart',
+    preview_order: 'Prepared order preview',
+    place_order: 'Placed simulated order',
+    track_order: 'Checked order status',
+    cancel_order: 'Cancelled order',
+  };
+  const labels = new Set<string>();
+  for (const t of traces) {
+    const label = map[t.toolName];
+    if (label) labels.add(t.success ? label : `${label} (blocked)`);
+  }
+  return Array.from(labels);
+}
+
 function getRecommendationStatus(params: {
   rec: FoodRecommendationDto;
   cart: CartDto | null;
   effectiveBudgetRupees: number;
+  diet: string;
+  allergens: string[];
 }): { compatible: boolean; label: string } {
-  const { rec, cart, effectiveBudgetRupees } = params;
+  const { rec, cart, effectiveBudgetRupees, diet, allergens } = params;
+  if (diet === 'veg' && rec.vegType !== 'veg') {
+    return { compatible: false, label: 'Not veg' };
+  }
+  if (diet === 'jain' && (rec.vegType !== 'veg' || !rec.jainFriendly)) {
+    return { compatible: false, label: 'Not Jain' };
+  }
+  if (diet === 'eggetarian' && rec.vegType === 'nonveg') {
+    return { compatible: false, label: 'Not eggetarian' };
+  }
+  const hitAllergen = rec.allergens.find((a) => allergens.includes(a));
+  if (hitAllergen) {
+    return { compatible: false, label: `Listed ${hitAllergen}` };
+  }
   const inCart = cart?.items.some((item) => item.dishId === rec.dishId);
   if (inCart) {
     return { compatible: true, label: 'In cart' };
@@ -89,12 +123,16 @@ function RecommendationGrid({
   items,
   cart,
   effectiveBudgetRupees,
+  diet,
+  allergens,
   addingDishId,
   onAdd,
 }: {
   items: FoodRecommendationDto[];
   cart: CartDto | null;
   effectiveBudgetRupees: number;
+  diet: string;
+  allergens: string[];
   addingDishId: string | null;
   onAdd: (rec: FoodRecommendationDto) => void;
 }) {
@@ -105,7 +143,13 @@ function RecommendationGrid({
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {items.slice(0, 6).map((rec) => {
-          const status = getRecommendationStatus({ rec, cart, effectiveBudgetRupees });
+          const status = getRecommendationStatus({
+            rec,
+            cart,
+            effectiveBudgetRupees,
+            diet,
+            allergens,
+          });
           return (
             <div
               key={rec.dishId}
@@ -1078,6 +1122,8 @@ export default function GeniePage() {
                           rec,
                           cart,
                           effectiveBudgetRupees,
+                          diet: displayedDiet,
+                          allergens: displayedAllergens,
                         });
                         return (
                           <div
@@ -1114,11 +1160,34 @@ export default function GeniePage() {
               </div>
             )}
 
-            {messages.map((msg) => (
+            {messages.map((msg) => {
+              const activityLabels =
+                msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0
+                  ? getReadableToolSummary(msg.toolTrace)
+                  : [];
+              return (
               <div
                 key={msg.id}
                 className={`flex min-w-0 flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
+                {activityLabels.length > 0 && (
+                  <div className="mb-1 flex flex-wrap gap-1">
+                    {activityLabels.map((lbl) => (
+                      <span
+                        key={lbl}
+                        className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-medium text-stone-600"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            lbl.includes('(blocked)') ? 'bg-amber-500' : 'bg-ok'
+                          }`}
+                        />
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div
                   className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm ${
                     msg.role === 'user'
@@ -1160,12 +1229,15 @@ export default function GeniePage() {
                     items={msg.recommendations}
                     cart={cart}
                     effectiveBudgetRupees={effectiveBudgetRupees}
+                    diet={displayedDiet}
+                    allergens={displayedAllergens}
                     addingDishId={addingDishId}
                     onAdd={(rec) => void handleQuickAdd(rec)}
                   />
                 )}
               </div>
-            ))}
+              );
+            })}
 
             {streaming && (
               <div className="flex flex-col items-start space-y-1.5">
