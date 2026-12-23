@@ -2,8 +2,13 @@
 
 AI-first food ordering platform built with a TypeScript npm-workspaces monorepo, Express + Prisma + PostgreSQL (Neon), Next.js + Tailwind CSS, a remote **Model Context Protocol (MCP)** server over Streamable HTTP, and the **Genie AI Agent** powered by free-tier Google Gemini (`gemini-3.5-flash-lite`) via Vercel AI SDK v7.
 
-> **Current status: Phase 6 (Official Evaluations, Security Hardening & Submission Readiness).**
-> Deployment is prepared in [`DEPLOYMENT.md`](DEPLOYMENT.md) and **not yet deployed** pending owner approval.
+> **Current status: Deployed Live on ₹0 Free-Tier Stack (Phase 7 verified).**
+> - **Live Frontend (Vercel Hobby):** https://twiggy-genie-blue-eight.vercel.app
+> - **Public Backend API (Render Free):** https://twiggy-genie-vdfp.onrender.com
+> - **Public Remote MCP Endpoint:** `https://twiggy-genie-vdfp.onrender.com/mcp` *(Bearer JWT required)*
+> - **Eval Token Endpoint:** `POST https://twiggy-genie-vdfp.onrender.com/api/eval/token`
+> - **Health Check:** https://twiggy-genie-vdfp.onrender.com/api/health
+> - Deployment guide: [`DEPLOYMENT.md`](DEPLOYMENT.md)
 
 ## Competition Context
 
@@ -116,7 +121,7 @@ See full report in [`evals/results/EVALUATION_REPORT.md`](evals/results/EVALUATI
 - [x] Zero-cost bonus features (Phase 6.5): browser-native Voice Ordering (`SpeechRecognition` + `speechSynthesis`), Hinglish conversational support (`en-IN` / `hi-IN` / `te-IN`), and deterministic Time-of-Day food suggestions (`GET /api/restaurants/suggestions`)
 - [ ] Optional isolated `TEST_DATABASE_URL` branch for 8 destructive Vitest DB integration tests
 - [ ] Interactive browser screenshots (blocked: Chrome remote debugging disabled locally)
-- [ ] Public free-tier deployment (guide ready in [`DEPLOYMENT.md`](DEPLOYMENT.md))
+- [x] Public free-tier deployment live & verified (**17/17** public `/mcp` checks passed, all **7** Vercel routes HTTP `200`, live public Hinglish + time-of-day verified; set `CORS_ORIGINS=https://twiggy-genie-blue-eight.vercel.app` in Render)
 
 ## Zero-Cost Bonus Features (Phase 6.5)
 
