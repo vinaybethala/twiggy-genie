@@ -8,8 +8,9 @@ const env = getEnv();
 const prisma = getPrisma();
 const app = createApp({ env, prisma });
 
-const server = app.listen(env.PORT, () => {
+const server = app.listen(env.PORT, '0.0.0.0', () => {
   logger.info('Twiggy Genie API listening', {
+    host: '0.0.0.0',
     port: env.PORT,
     nodeEnv: env.NODE_ENV,
   });
