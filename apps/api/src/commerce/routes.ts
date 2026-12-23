@@ -20,6 +20,7 @@ import { createRequireAuth } from '../middleware/auth.js';
 import { AppError } from '../middleware/error.js';
 import { createCartService } from './cart.service.js';
 import { createOrderService } from './order.service.js';
+import { getPreferenceMemory } from './preference-memory.js';
 import { createSearchService } from './search.service.js';
 import { getTimeOfDaySuggestions } from './time-suggestions.js';
 
@@ -191,6 +192,20 @@ export function createCommerceRouter(
     const input = placeOrderSchema.parse(req.body);
     const order = await orderService.placeOrder(req.auth!.userId, input);
     res.status(201).json({ order });
+  });
+
+  router.get('/orders/preferences', requireAuth, async (req, res) => {
+    const conversationId =
+      typeof req.query.conversationId === 'string' && req.query.conversationId.trim()
+        ? conversationIdParamSchema.parse(req.query.conversationId)
+        : undefined;
+    const preferences = await getPreferenceMemory({
+      prisma,
+      userId: req.auth!.userId,
+      deliverySpeedKmh: env.DELIVERY_SPEED_KMH,
+      conversationId,
+    });
+    res.status(200).json(preferences);
   });
 
   router.get('/orders', requireAuth, async (req, res) => {

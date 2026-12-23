@@ -14,6 +14,7 @@ import {
   type ToolTraceDto,
 } from '@twiggy/shared';
 import { jsonSchema, stepCountIs, streamText, tool, type ModelMessage, type ToolSet } from 'ai';
+import { getPreferenceMemory } from '../commerce/preference-memory.js';
 import type { AppEnv } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import {
@@ -1094,6 +1095,60 @@ export function createAgentService(deps: AgentServiceDeps) {
           } finally {
             await mcpDirect.close();
           }
+        }
+
+        if (deterministicAction === 'preference_memory') {
+          const prefs = await getPreferenceMemory({
+            prisma,
+            userId,
+            deliverySpeedKmh: env.DELIVERY_SPEED_KMH,
+            conversationId: conv.id,
+          });
+          let reply =
+            'You do not have any completed or active past orders yet. Tell me what you are craving and I will find safe matches for you!';
+          if (prefs.totalPastOrders > 0) {
+            const favLine = prefs.favoriteRestaurant
+              ? `Your favourite restaurant is **${prefs.favoriteRestaurant.name}** (${prefs.favoriteRestaurant.cuisine}, ${prefs.favoriteRestaurant.orderCount} order${prefs.favoriteRestaurant.orderCount === 1 ? '' : 's'}, ${prefs.favoriteRestaurant.isOpen ? 'open now' : 'currently closed'}).`
+              : '';
+            const itemLines = prefs.usualItems
+              .slice(0, 4)
+              .map((item) =>
+                item.eligibleNow
+                  ? `- **${item.dishName}** from ${item.restaurantName} — ₹${item.priceRupees.toFixed(0)} (ordered ${item.orderCount}×, eligible now)`
+                  : `- **${item.dishName}** from ${item.restaurantName} — skipped: ${item.blockedReason}`,
+              )
+              .join('\n');
+            reply = [
+              favLine,
+              itemLines ? `Based on your past orders (revalidated against your current diet, listed allergens, ₹${prefs.appliedSafetyProfile.effectiveBudgetRupees} budget, and opening hours):\n${itemLines}` : '',
+              'Tap **Add** on any eligible card if you would like to add it to your cart — nothing is placed automatically.',
+            ]
+              .filter(Boolean)
+              .join('\n\n');
+            if (prefs.eligibleRecommendations.length > 0) {
+              emit({ type: 'recommendations', items: prefs.eligibleRecommendations });
+            }
+          }
+          await prisma.message.create({
+            data: { conversationId: conv.id, role: 'assistant', content: reply },
+          });
+          emit({ type: 'text_delta', delta: reply });
+          emit({
+            type: 'done',
+            confirmationState: conv.confirmationState,
+            stateVersion: conv.stateVersion,
+            usage: {
+              provider: 'deterministic',
+              model: 'preference-memory',
+              promptTokens: 0,
+              completionTokens: 0,
+              totalTokens: 0,
+              latencyMs: Date.now() - startedAt,
+              estimatedCostUsd: 0,
+              billingNote: 'Deterministic past-order lookup — 0 LLM tokens used',
+            },
+          });
+          return;
         }
 
         const provider = getProvider(env);

@@ -240,7 +240,7 @@ export function classifyUserConfirmationReply(text: string): 'confirm' | 'cancel
  */
 export function classifyDeterministicAction(
   text: string,
-): 'preview' | 'view_cart' | 'track_order' | 'none' {
+): 'preview' | 'view_cart' | 'track_order' | 'preference_memory' | 'none' {
   const cleaned = text.trim().toLowerCase().replace(/[.!?]+$/g, '').trim();
 
   if (
@@ -276,6 +276,14 @@ export function classifyDeterministicAction(
     )
   ) {
     return 'track_order';
+  }
+
+  if (
+    /(?:what(?:'s|\s+is)\s+my\s+usual(?:\s+order)?|my\s+usual(?:\s+order)?|ordered\s+previously|order(?:ed)?\s+before|favou?rite\s+restaurant|mera\s+usual\s+order|mera\s+favou?rite\s+restaurant)/.test(
+      cleaned,
+    )
+  ) {
+    return 'preference_memory';
   }
 
   return 'none';
