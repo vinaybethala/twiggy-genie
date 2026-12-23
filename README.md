@@ -113,9 +113,16 @@ See full report in [`evals/results/EVALUATION_REPORT.md`](evals/results/EVALUATI
 - [x] Genie AI streaming web app (`/genie`) with free-tier Gemini (`gemini-3.5-flash-lite`)
 - [x] Tool trace accordion (G1), preference memory (G2), live SSE order tracking (G3)
 - [x] Reproducible eval runner (`eval:mcp`, `eval:smoke`, `eval:official`) with 25+ live cases verified
+- [x] Zero-cost bonus features (Phase 6.5): browser-native Voice Ordering (`SpeechRecognition` + `speechSynthesis`), Hinglish conversational support (`en-IN` / `hi-IN` / `te-IN`), and deterministic Time-of-Day food suggestions (`GET /api/restaurants/suggestions`)
 - [ ] Optional isolated `TEST_DATABASE_URL` branch for 8 destructive Vitest DB integration tests
 - [ ] Interactive browser screenshots (blocked: Chrome remote debugging disabled locally)
 - [ ] Public free-tier deployment (guide ready in [`DEPLOYMENT.md`](DEPLOYMENT.md))
+
+## Zero-Cost Bonus Features (Phase 6.5)
+
+- **Voice Ordering (`apps/web/src/hooks/useVoice.ts`, `speech-text.ts`):** Uses browser-native `SpeechRecognition` / `webkitSpeechRecognition` (`continuous: false`, editable transcript before submit — never background recording or auto-ordering) and `speechSynthesis` (Markdown stripped, long tokens redacted, `₹` expanded to `rupees`). Mic stops TTS automatically to avoid acoustic feedback. Languages: `en-IN` (English India), `hi-IN` (Hindi/Hinglish), `te-IN` (Telugu optional extension). Graceful fallback to text chat on unsupported browsers or denied mic permission.
+- **Hinglish Support:** Handled directly by existing Gemini `gemini-3.5-flash-lite` + extended deterministic constraint extraction (`"300 rupaye ke andar"`, `"peanuts nahi hona chahiye"`, `"bina moongfali"`, `"doodh nahi"`), zero-LLM deterministic actions (`"Mera order kahan hai?"`, `"Cart dikhao"`, `"Order preview dikhao"`), and strict exact confirmation matching (`"haan confirm"`, `"cancel karo"` — ambiguous phrases never auto-confirm). Zero translation API used.
+- **Time-of-Day Suggestions (`GET /api/restaurants/suggestions`):** Deterministic local-time mapping across Breakfast (`5:00–10:59`), Lunch (`11:00–15:59`), Evening Snacks (`16:00–19:29`), and Dinner (`19:30–4:59`) mapped strictly to real cuisines in `data/restaurants.json` and queried through `searchService.searchRestaurants` respecting city, diet, allergens, budget, and open hours (zero LLM calls).
 
 ## AI Usage Disclosure
 

@@ -387,3 +387,24 @@ export type OrderTrackSseEvent =
   | { type: 'order_update'; order: OrderDto }
   | { type: 'done'; status: OrderStatus; terminal: boolean }
   | { type: 'error'; code: string; message: string };
+
+// ---------------------------------------------------------------------------
+// Phase 6.5 — Time-of-Day Food Suggestions (Zero-LLM, real catalogue data)
+// ---------------------------------------------------------------------------
+
+export type MealPeriod = 'breakfast' | 'lunch' | 'evening_snacks' | 'dinner';
+
+export interface TimeOfDaySuggestionsResponseDto {
+  mealPeriod: MealPeriod;
+  label: string;
+  timeRangeLabel: string;
+  localHour: number;
+  cuisines: string[];
+  results: FoodRecommendationDto[];
+  appliedSafetyProfile: {
+    city: SupportedCity;
+    diet: Diet;
+    allergens: Allergen[];
+    effectiveBudgetRupees: number;
+  };
+}

@@ -144,3 +144,15 @@ This log records actual AI assistance used during development, what was generate
 - Live official intents `#1..#25` (`official-smoke-v1` + `official-batch2-v1`): **`24 / 25` raw passed (`96.0%`)**, `0` constraint violations, `0` unauthorized orders, `0` blocked (`#24` assertion regex false negative fixed with regression test; raw artifact preserved).
 - `npm run build:web` & `npm run build:api`: **PASSED**.
 - **Blocked:** `TEST_DATABASE_URL` (8 destructive Vitest DB integration tests skipped safely) and Chrome remote debugging screenshots.
+
+## Phase 6.5 — Zero-Cost Bonus Features (Voice, Hinglish, Time-of-Day)
+
+- **Date:** 2026-12-23
+- **Assistant:** Antigravity (AI coding assistant)
+- **Components added/updated:**
+  - `apps/web/src/hooks/useVoice.ts` & `apps/web/src/lib/speech-text.ts` (browser-native `SpeechRecognition` + `speechSynthesis`, editable transcript, TTS feedback prevention, `en-IN`/`hi-IN`/`te-IN`, persistent prefs).
+  - `apps/api/src/agent/intent-guards.ts` & `prompt.ts` v1.2.0 (Hinglish diet/allergen/budget extraction, deterministic Hinglish actions, strict exact confirmation gate).
+  - `apps/api/src/commerce/time-suggestions.ts` & `GET /api/restaurants/suggestions` (zero-LLM local-time suggestions mapped strictly to verified dataset cuisines).
+  - `apps/web/src/app/genie/page.tsx` (compact mic, voice controls, per-message Speak/Stop, interim listening banner, time-of-day cards strip, Hinglish starter prompt).
+  - `apps/api/tests/phase65-bonus.test.ts` (unit tests for Hinglish, meal periods, and Markdown-to-speech sanitizer).
+- **Zero-cost constraint:** ₹0 — zero paid speech, translation, or LLM extras added.

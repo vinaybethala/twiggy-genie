@@ -132,6 +132,15 @@ stateDiagram-v2
 - **Confirmation version binding (Phase 5):** `POST /api/agent/conversations/:id/confirm` validates optional `expectedStateVersion` and `expectedCartVersion` so delayed or replayed clicks cannot approve a newer preview.
 - **Live Order Tracking SSE (G3):** `GET /api/orders/:orderId/stream` streams monotonic simulated lifecycle transitions over authenticated `fetch()` SSE (no tokens in URL query strings), schedules checks only near upcoming transition boundaries, closes on client disconnect or terminal state (`DELIVERED`/`CANCELLED`), and pairs with an automatic polling fallback in `LiveOrderTracker.tsx`.
 
+## Zero-Cost Bonus Architecture (Phase 6.5)
+
+- **Voice Ordering (₹0, Browser-Native):**
+  - `SpeechRecognition` / `webkitSpeechRecognition` (`continuous: false`, `interimResults: true`) feeds an **editable transcript** into the existing `/genie` composer; the user must explicitly send and confirm orders (no background recording, no voice auto-placement, no separate voice agent).
+  - `speechSynthesis` speaks sanitized plain text via `markdownToSpokenText` (strips Markdown, URLs, long tokens, raw IDs). Recording cancels active TTS to prevent feedback loops. Preferences (`en-IN`, `hi-IN`, `te-IN`, `autoSpeak`) persist in `localStorage`.
+  - **Privacy & Compatibility:** Audio processing occurs inside the user's browser engine (Chrome/Edge best support); no raw audio is stored or uploaded to Twiggy Genie servers. Firefox/unsupported browsers and denied permissions fall back cleanly to text chat.
+- **Hinglish Support:** Extends deterministic extraction (`intent-guards.ts`) and prompt v1.2.0 (`prompt.ts`) so mixed Hindi/English requests reuse the exact same `/mcp` tools and safety guardrails with zero translation APIs.
+- **Time-of-Day Suggestions:** `GET /api/restaurants/suggestions` maps the client's local hour/minute deterministically to Breakfast / Lunch / Evening Snacks / Dinner using only verified cuisines from `data/restaurants.json`, executing through `searchService.searchRestaurants` with zero LLM calls.
+
 ## Error Codes
 
 Structured codes shared via `@twiggy/shared`: `VALIDATION_ERROR`, `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`, `NOT_FOUND`, `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, `RESTAURANT_CLOSED`, `RESTAURANT_CONFLICT`, `BUDGET_EXCEEDED`, `BUDGET_INCREASE_FORBIDDEN`, `EMPTY_CART`, `INVALID_QUANTITY`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_CONSUMED`, `CONFIRMATION_MISMATCH`, `HIGH_VALUE_CONFIRMATION_REQUIRED`, `ORDER_NOT_CANCELLABLE`, `CONCURRENT_MODIFICATION`, `INTERNAL_ERROR`.

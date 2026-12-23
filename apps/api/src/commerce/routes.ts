@@ -21,6 +21,7 @@ import { AppError } from '../middleware/error.js';
 import { createCartService } from './cart.service.js';
 import { createOrderService } from './order.service.js';
 import { createSearchService } from './search.service.js';
+import { getTimeOfDaySuggestions } from './time-suggestions.js';
 
 export interface CommerceRouterOptions {
   clock?: () => Date;
@@ -57,6 +58,54 @@ export function createCommerceRouter(
   // Apply requireAuth per route so unmatched /api/* paths fall through to 404 NOT_FOUND.
 
   // Restaurants & Menus
+  router.get('/restaurants/suggestions', requireAuth, async (req, res) => {
+    const rawHour = req.query.hour;
+    const rawMinute = req.query.minute;
+    const rawLimit = req.query.limit;
+    const rawBudget = req.query.budgetRupees;
+
+    const now = options.clock ? options.clock() : new Date();
+    const hour = rawHour !== undefined ? Number(rawHour) : now.getHours();
+    const minute = rawMinute !== undefined ? Number(rawMinute) : now.getMinutes();
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'hour must be an integer between 0 and 23.');
+    }
+    if (!Number.isInteger(minute) || minute < 0 || minute > 59) {
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, 'minute must be an integer between 0 and 59.');
+    }
+
+    const limit = rawLimit !== undefined ? Math.max(1, Math.min(8, Number(rawLimit) || 4)) : 4;
+    let budgetRupees: number | undefined;
+    if (rawBudget !== undefined) {
+      const parsed = Number(rawBudget);
+      if (!Number.isInteger(parsed) || parsed < 50 || parsed > 100_000) {
+        throw new AppError(
+          400,
+          ERROR_CODES.VALIDATION_ERROR,
+          'budgetRupees must be a whole rupee integer between 50 and 100000.',
+        );
+      }
+      budgetRupees = parsed;
+    }
+
+    const conversationId =
+      typeof req.query.conversationId === 'string' && req.query.conversationId.trim()
+        ? conversationIdParamSchema.parse(req.query.conversationId)
+        : undefined;
+
+    const suggestions = await getTimeOfDaySuggestions({
+      prisma,
+      searchService,
+      userId: req.auth!.userId,
+      hour,
+      minute,
+      limit,
+      budgetRupees,
+      conversationId,
+    });
+    res.status(200).json(suggestions);
+  });
+
   router.get('/restaurants', requireAuth, async (req, res) => {
     const query = searchRestaurantsQuerySchema.parse(req.query);
     const result = await searchService.searchRestaurants(req.auth!.userId, query);

@@ -9,6 +9,7 @@ import type {
   FoodRecommendationDto,
   OrderDto,
   PendingPreviewSummaryDto,
+  TimeOfDaySuggestionsResponseDto,
   ToolTraceDto,
 } from '@twiggy/shared';
 import Link from 'next/link';
@@ -17,12 +18,13 @@ import { CuisineIcon, DietDot } from '@/components/FoodBadges';
 import { LiveOrderTracker } from '@/components/OrderTracker';
 import { SafeMarkdown } from '@/components/SafeMarkdown';
 import { useAuth } from '@/hooks/useAuth';
+import { useVoice, VOICE_LANGUAGE_OPTIONS, type VoiceLanguage } from '@/hooks/useVoice';
 import { ApiClientError, apiClient, streamAgentRequest } from '@/lib/api';
 
 const STARTER_PROMPTS = [
   'Find something spicy under ₹300 that arrives quickly',
+  'Mujhe 300 rupaye ke andar spicy veg khana chahiye',
   'Show me Jain-friendly options near me',
-  'What are the top-rated open restaurants right now?',
   'Check my current cart and total',
 ];
 
@@ -198,6 +200,17 @@ export default function GeniePage() {
   const [lastUsage, setLastUsage] = useState<UsageInfo | null>(null);
   const [lastTraces, setLastTraces] = useState<ToolTraceDto[]>([]);
 
+  // Phase 6.5 — Time-of-day food suggestions (zero LLM calls, real catalogue)
+  const [timeSuggestions, setTimeSuggestions] = useState<TimeOfDaySuggestionsResponseDto | null>(
+    null,
+  );
+
+  // Phase 6.5 — Browser-native Voice Input & Output (₹0)
+  const handleFinalTranscript = useCallback((transcript: string) => {
+    setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+  }, []);
+  const voice = useVoice({ onFinalTranscript: handleFinalTranscript });
+
   // Mobile drawers
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
@@ -284,6 +297,15 @@ export default function GeniePage() {
   useEffect(() => {
     if (!authLoading && user) {
       void loadSidebarAndCart(null);
+      const localNow = new Date();
+      apiClient
+        .getTimeOfDaySuggestions({
+          hour: localNow.getHours(),
+          minute: localNow.getMinutes(),
+          limit: 4,
+        })
+        .then((res) => setTimeSuggestions(res))
+        .catch(() => setTimeSuggestions(null));
     }
   }, [authLoading, loadSidebarAndCart, user]);
 
@@ -429,6 +451,8 @@ export default function GeniePage() {
     setError(null);
     setBudgetNotice(null);
     setInput('');
+    voice.stopListening();
+    voice.stopSpeaking();
     setStreaming(true);
     setStreamingText('');
     setLiveTools([]);
@@ -461,10 +485,11 @@ export default function GeniePage() {
       setLastTraces(accTools);
 
       if (accText.current.trim() || accRecs.length > 0) {
+        const msgId = `local-asst-${Date.now()}`;
         setMessages((prev) => [
           ...prev,
           {
-            id: `local-asst-${Date.now()}`,
+            id: msgId,
             role: 'assistant',
             content: accText.current,
             ...(accTools.length > 0 ? { toolTrace: accTools } : {}),
@@ -472,6 +497,9 @@ export default function GeniePage() {
             createdAt: new Date().toISOString(),
           },
         ]);
+        if (voice.autoSpeak && accText.current.trim()) {
+          voice.speak(accText.current, msgId);
+        }
       }
       await loadSidebarAndCart(accConvId.current);
     } catch (err) {
@@ -520,16 +548,20 @@ export default function GeniePage() {
       setLastTraces(accTools);
 
       if (accText.current.trim()) {
+        const msgId = `local-preview-${Date.now()}`;
         setMessages((prev) => [
           ...prev,
           {
-            id: `local-preview-${Date.now()}`,
+            id: msgId,
             role: 'assistant',
             content: accText.current,
             ...(accTools.length > 0 ? { toolTrace: accTools } : {}),
             createdAt: new Date().toISOString(),
           },
         ]);
+        if (voice.autoSpeak) {
+          voice.speak(accText.current, msgId);
+        }
       }
       await loadSidebarAndCart(convId);
     } catch (err) {
@@ -573,16 +605,20 @@ export default function GeniePage() {
       }
 
       if (accText.current.trim()) {
+        const msgId = `local-confirm-${Date.now()}`;
         setMessages((prev) => [
           ...prev,
           {
-            id: `local-confirm-${Date.now()}`,
+            id: msgId,
             role: 'assistant',
             content: accText.current,
             ...(accTools.length > 0 ? { toolTrace: accTools } : {}),
             createdAt: new Date().toISOString(),
           },
         ]);
+        if (voice.autoSpeak) {
+          voice.speak(accText.current, msgId);
+        }
       }
       await loadSidebarAndCart(activeId);
     } catch (err) {
@@ -999,29 +1035,82 @@ export default function GeniePage() {
           {/* Scrollable Messages Area */}
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
             {messages.length === 0 && !streaming && (
-              <div className="flex h-full flex-col items-center justify-center space-y-4 py-6 text-center">
-                <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-brand-100 bg-brand-50 text-sm font-bold text-brand-600">
+              <div className="flex flex-col items-center justify-center space-y-3.5 py-4 text-center">
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-brand-100 bg-brand-50 text-sm font-bold text-brand-600">
                   TG
                 </div>
                 <div className="max-w-md">
                   <h2 className="text-base font-bold text-ink">What are you craving today?</h2>
                   <p className="mt-1 text-xs leading-relaxed text-stone-500">
-                    Genie searches the live catalogue while enforcing your diet, listed allergen
-                    exclusions, and budget. Simulated orders only.
+                    Type or tap the mic (English or Hinglish). Real MCP tools enforce your diet,
+                    listed allergen exclusions, and budget.
                   </p>
                 </div>
-                <div className="flex max-w-lg flex-wrap justify-center gap-2">
+                <div className="flex max-w-lg flex-wrap justify-center gap-1.5">
                   {STARTER_PROMPTS.map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
                       onClick={() => void sendMessage(prompt)}
-                      className="rounded-full border border-stone-200 bg-canvas px-3 py-1.5 text-xs text-stone-700 transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
+                      className="rounded-full border border-stone-200 bg-canvas px-3 py-1 text-[11px] text-stone-700 transition-colors hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
                     >
                       {prompt}
                     </button>
                   ))}
                 </div>
+
+                {timeSuggestions && timeSuggestions.results.length > 0 && (
+                  <div className="w-full pt-2 text-left">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold text-ink">
+                        {timeSuggestions.label}{' '}
+                        <span className="font-normal text-stone-500">
+                          · {timeSuggestions.timeRangeLabel}
+                        </span>
+                      </p>
+                      <span className="text-[10px] text-stone-500">
+                        {timeSuggestions.appliedSafetyProfile.city} · open now
+                      </span>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {timeSuggestions.results.slice(0, 4).map((rec) => {
+                        const status = getRecommendationStatus({
+                          rec,
+                          cart,
+                          effectiveBudgetRupees,
+                        });
+                        return (
+                          <div
+                            key={rec.dishId}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-2.5 py-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <CuisineIcon cuisine={rec.cuisine} />
+                              <div className="min-w-0">
+                                <p className="line-clamp-1 text-xs font-semibold text-ink">
+                                  {rec.dishName}
+                                </p>
+                                <p className="truncate text-[10px] text-stone-500">
+                                  {rec.restaurantName} · ₹{rec.priceRupees.toFixed(0)} · ~
+                                  {rec.etaMinutes}m
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={addingDishId === rec.dishId || !status.compatible}
+                              onClick={() => void handleQuickAdd(rec)}
+                              aria-label={`Add ${rec.dishName} to cart`}
+                              className="shrink-0 rounded-lg bg-brand-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-brand-700 disabled:bg-stone-200 disabled:text-stone-500"
+                            >
+                              {addingDishId === rec.dishId ? '…' : 'Add'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1043,6 +1132,28 @@ export default function GeniePage() {
                     msg.content
                   )}
                 </div>
+
+                {msg.role === 'assistant' && voice.synthesisSupported && msg.content.trim() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      voice.speakingMessageId === msg.id
+                        ? voice.stopSpeaking()
+                        : voice.speak(msg.content, msg.id)
+                    }
+                    aria-label={
+                      voice.speakingMessageId === msg.id
+                        ? 'Stop reading response'
+                        : 'Speak assistant response'
+                    }
+                    className="mt-1 inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-medium text-stone-600 hover:bg-stone-50"
+                  >
+                    <span aria-hidden="true">
+                      {voice.speakingMessageId === msg.id ? '■' : '🔊'}
+                    </span>
+                    <span>{voice.speakingMessageId === msg.id ? 'Stop' : 'Speak'}</span>
+                  </button>
+                )}
 
                 {msg.role === 'assistant' && msg.recommendations && msg.recommendations.length > 0 && (
                   <RecommendationGrid
@@ -1168,18 +1279,101 @@ export default function GeniePage() {
             <div ref={bottomRef} />
           </div>
 
-          {/* Sticky Composer */}
-          <form onSubmit={handleSubmit} className="shrink-0 border-t border-stone-200 bg-white p-2.5">
-            <div className="flex gap-2">
+          {/* Sticky Composer + Zero-Cost Browser Voice Controls */}
+          <form onSubmit={handleSubmit} className="shrink-0 space-y-1.5 border-t border-stone-200 bg-white p-2.5">
+            {voice.listening && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] text-danger"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-danger" />
+                  <span className="truncate">
+                    {voice.interimTranscript
+                      ? `Listening: “${voice.interimTranscript}”`
+                      : `Listening (${voice.language})… Speak now, then review and press Send.`}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={voice.stopListening}
+                  className="shrink-0 font-semibold underline"
+                >
+                  Stop
+                </button>
+              </div>
+            )}
+
+            {voice.voiceError && (
+              <div
+                role="alert"
+                className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900"
+              >
+                <span className="min-w-0">{voice.voiceError}</span>
+                <button
+                  type="button"
+                  onClick={voice.clearVoiceError}
+                  aria-label="Dismiss voice notice"
+                  className="shrink-0 font-semibold underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => (voice.listening ? voice.stopListening() : voice.startListening())}
+                disabled={streaming}
+                aria-pressed={voice.listening}
+                aria-label={
+                  voice.listening
+                    ? 'Stop voice input'
+                    : voice.recognitionSupported
+                      ? 'Start voice input'
+                      : 'Voice input unavailable in this browser'
+                }
+                title={
+                  voice.recognitionSupported
+                    ? `Voice input (${voice.language}) — transcript stays editable before sending`
+                    : 'Voice input not supported in this browser; type below instead'
+                }
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors disabled:opacity-50 ${
+                  voice.listening
+                    ? 'border-danger bg-red-50 text-danger'
+                    : voice.recognitionSupported
+                      ? 'border-stone-300 bg-white text-stone-700 hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700'
+                      : 'border-stone-200 bg-stone-100 text-stone-400'
+                }`}
+              >
+                <svg
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"
+                  />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 19v4m-4 0h8" />
+                </svg>
+              </button>
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask Genie for food, edit cart, preview, or track…"
+                placeholder="Type or speak in English / Hinglish…"
                 aria-label="Message Genie"
                 disabled={streaming}
                 maxLength={2000}
-                className="tg-input py-2"
+                className="tg-input min-w-0 flex-1 py-2"
               />
               <button
                 type="submit"
@@ -1188,6 +1382,48 @@ export default function GeniePage() {
               >
                 Send
               </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500">
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1">
+                  <span>Voice:</span>
+                  <select
+                    aria-label="Voice language"
+                    value={voice.language}
+                    onChange={(e) => voice.setLanguage(e.target.value as VoiceLanguage)}
+                    className="rounded-md border border-stone-200 bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink"
+                  >
+                    {VOICE_LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {voice.synthesisSupported && (
+                  <label className="inline-flex cursor-pointer items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={voice.autoSpeak}
+                      onChange={(e) => voice.setAutoSpeak(e.target.checked)}
+                      className="h-3 w-3 rounded border-stone-300 text-brand-600"
+                    />
+                    <span>Auto-speak</span>
+                  </label>
+                )}
+              </div>
+              {voice.speaking ? (
+                <button
+                  type="button"
+                  onClick={voice.stopSpeaking}
+                  className="font-semibold text-brand-700 underline"
+                >
+                  Stop speaking
+                </button>
+              ) : (
+                <span>Voice stays editable · explicit confirm required</span>
+              )}
             </div>
           </form>
         </section>

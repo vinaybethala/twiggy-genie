@@ -28,8 +28,20 @@ export interface ExtractedConstraints {
 
 const ALLERGEN_KEYS = Object.keys(ALLERGEN_ALIASES).sort((a, b) => b.length - a.length);
 
+const HINGLISH_ALLERGEN_TERMS: ReadonlyArray<{ term: string; allergen: Allergen }> = [
+  { term: 'moongfali', allergen: 'peanut' },
+  { term: 'mungfali', allergen: 'peanut' },
+  { term: 'singdana', allergen: 'peanut' },
+  { term: 'doodh', allergen: 'dairy' },
+  { term: 'dudh', allergen: 'dairy' },
+  { term: 'anda', allergen: 'egg' },
+  { term: 'ande', allergen: 'egg' },
+];
+
 /**
  * Deterministic extractor for explicit safety/budget constraints mentioned in chat.
+ * Supports English AND Hinglish (e.g. "300 rupaye ke andar spicy veg khana",
+ * "peanuts nahi hona chahiye", "bina moongfali").
  * Restrictions extracted here are persisted on Conversation and can only TIGHTEN
  * safety — never weaken the user's stored profile.
  */
@@ -39,7 +51,11 @@ export function extractConstraintsFromMessage(text: string): ExtractedConstraint
 
   if (/\bjain\b/.test(lowered)) {
     diet = 'jain';
-  } else if (/\b(vegetarian|pure veg|i am veg|veg food|veg only)\b/.test(lowered)) {
+  } else if (
+    /\b(vegetarian|pure veg|shakahari|i am veg|veg food|veg khana|veg only|veg dish|veg option|spicy veg)\b/.test(
+      lowered,
+    )
+  ) {
     diet = 'veg';
   } else if (/\beggetarian\b/.test(lowered)) {
     diet = 'eggetarian';
@@ -47,15 +63,27 @@ export function extractConstraintsFromMessage(text: string): ExtractedConstraint
 
   const allergenSet = new Set<Allergen>();
   const exclusionPatterns = [
-    /(?:no|without|avoid|allergic to|allergy to|exclude|free of)\s+([a-z][a-z\s-]{1,24})/g,
+    /(?:no|without|avoid|allergic to|allergy to|exclude|free of|bina|nahi|nhi)\s+([a-z][a-z\s-]{1,24})/g,
+    /([a-z][a-z\s_-]{2,18})\s+(?:nahi|nhi|nahin|mat|bina|se allergy|allergy)\b/g,
   ];
   for (const pattern of exclusionPatterns) {
     for (const match of lowered.matchAll(pattern)) {
       const phrase = match[1]?.trim() ?? '';
       for (const alias of ALLERGEN_KEYS) {
-        if (phrase === alias || phrase.startsWith(`${alias} `) || phrase.startsWith(`${alias},`) || phrase.startsWith(`${alias}.`)) {
+        if (
+          phrase === alias ||
+          phrase.startsWith(`${alias} `) ||
+          phrase.startsWith(`${alias},`) ||
+          phrase.startsWith(`${alias}.`) ||
+          phrase.endsWith(` ${alias}`)
+        ) {
           const canonical = normalizeAllergen(alias);
           if (canonical) allergenSet.add(canonical);
+        }
+      }
+      for (const { term, allergen } of HINGLISH_ALLERGEN_TERMS) {
+        if (phrase === term || phrase.includes(term)) {
+          allergenSet.add(allergen);
         }
       }
     }
@@ -69,9 +97,13 @@ export function extractConstraintsFromMessage(text: string): ExtractedConstraint
   }
 
   let budgetRupees: number | undefined;
-  const budgetMatch = lowered.match(
-    /(?:under|below|max|maximum|budget(?:\s+of|\s+is)?|within|at most|less than)\s*(?:₹|rs\.?|inr)?\s*(\d{2,6})\b/,
-  );
+  const budgetMatch =
+    lowered.match(
+      /(?:under|below|max|maximum|budget(?:\s+of|\s+is)?|within|at most|less than)\s*(?:₹|rs\.?|inr|rupaye|rupees?)?\s*(\d{2,6})\b/,
+    ) ??
+    lowered.match(
+      /(?:₹|rs\.?|inr)?\s*(\d{2,6})\s*(?:₹|rs\.?|inr|rupaye|rupees?)?\s*(?:ke andar|ke neeche|ke niche|se kam|tak|mein|me\b|budget|max)\b/,
+    );
   if (budgetMatch?.[1]) {
     const parsed = Number.parseInt(budgetMatch[1], 10);
     if (Number.isInteger(parsed) && parsed >= 50 && parsed <= 100_000) {
@@ -162,6 +194,10 @@ export function classifyUserConfirmationReply(text: string): 'confirm' | 'cancel
     'go ahead and order',
     'yes i confirm',
     'i confirm',
+    'haan confirm',
+    'haan order confirm karo',
+    'order confirm karo',
+    'haan place order',
   ]);
   if (confirmExact.has(cleaned)) {
     return 'confirm';
@@ -184,6 +220,11 @@ export function classifyUserConfirmationReply(text: string): 'confirm' | 'cancel
     'stop',
     'nevermind',
     'never mind',
+    'nahi cancel',
+    'cancel karo',
+    'mat order karo',
+    'order mat karo',
+    'rehne do',
   ]);
   if (cancelExact.has(cleaned)) {
     return 'cancel';
@@ -206,6 +247,9 @@ export function classifyDeterministicAction(
     /^(?:please\s+)?(?:preview|review)\s+(?:my\s+)?(?:current\s+)?(?:order|cart)$/.test(cleaned) ||
     /^(?:order\s+preview|show\s+(?:my\s+)?order\s+preview|checkout|ready\s+to\s+order|prepare\s+(?:my\s+)?order)$/.test(
       cleaned,
+    ) ||
+    /^(?:order\s+preview\s+dikhao|order\s+preview\s+karo|bill\s+dikhao|order\s+review\s+karo)$/.test(
+      cleaned,
     )
   ) {
     return 'preview';
@@ -215,13 +259,19 @@ export function classifyDeterministicAction(
     /^(?:please\s+)?(?:view|show|check)\s+(?:my\s+)?(?:current\s+)?cart(?:\s+and\s+total)?$/.test(
       cleaned,
     ) ||
-    /^(?:what(?:'s|\s+is)\s+in\s+my\s+cart|cart\s+total|my\s+cart)$/.test(cleaned)
+    /^(?:what(?:'s|\s+is)\s+in\s+my\s+cart|cart\s+total|my\s+cart)$/.test(cleaned) ||
+    /^(?:mera\s+cart\s+dikhao|cart\s+dikhao|cart\s+check\s+karo|mera\s+cart\s+kya\s+hai|cart\s+batao)$/.test(
+      cleaned,
+    )
   ) {
     return 'view_cart';
   }
 
   if (
     /^(?:please\s+)?(?:track\s+(?:my\s+)?(?:latest\s+)?order|where\s+is\s+my\s+order|order\s+status|status\s+of\s+my\s+order)$/.test(
+      cleaned,
+    ) ||
+    /^(?:mera\s+order\s+kahan\s+hai|order\s+kahan\s+hai|mera\s+order\s+track\s+karo|order\s+status\s+batao)$/.test(
       cleaned,
     )
   ) {

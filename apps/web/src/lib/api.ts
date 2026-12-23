@@ -17,6 +17,7 @@ import type {
   ProfileDto,
   SearchRestaurantsResponseDto,
   SignupInput,
+  TimeOfDaySuggestionsResponseDto,
   UpdateProfileInput,
 } from '@twiggy/shared';
 
@@ -180,6 +181,18 @@ export const apiClient = {
       method: 'GET',
       auth: true,
     });
+  },
+  getTimeOfDaySuggestions(params: {
+    hour: number;
+    minute?: number;
+    limit?: number;
+    budgetRupees?: number;
+    conversationId?: string;
+  }): Promise<TimeOfDaySuggestionsResponseDto> {
+    return request<TimeOfDaySuggestionsResponseDto>(
+      `/api/restaurants/suggestions${buildQuery(params)}`,
+      { method: 'GET', auth: true },
+    );
   },
   getMenu(restaurantId: string, params: { q?: string; maxPriceRupees?: number } = {}): Promise<MenuResponseDto> {
     return request<MenuResponseDto>(
