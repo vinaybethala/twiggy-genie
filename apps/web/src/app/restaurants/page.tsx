@@ -32,6 +32,7 @@ export default function RestaurantsPage() {
   const { user, loading: authLoading } = useAuth();
   const [query, setQuery] = useState('');
   const [cuisine, setCuisine] = useState('');
+  const [urlInitialized, setUrlInitialized] = useState(false);
   const [dietFilter, setDietFilter] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState('');
   const [minRating, setMinRating] = useState('');
@@ -79,10 +80,22 @@ export default function RestaurantsPage() {
   );
 
   useEffect(() => {
-    if (!authLoading && user) {
+    const params = new URLSearchParams(window.location.search);
+    const paramCuisine = params.get('cuisine')?.trim() ?? '';
+    if (paramCuisine) {
+      const matched = CUISINE_CHIPS.find(
+        (chip) => chip !== 'All' && chip.toLowerCase() === paramCuisine.toLowerCase(),
+      );
+      setCuisine(matched ?? paramCuisine);
+    }
+    setUrlInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && user && urlInitialized) {
       void runSearch(0);
     }
-  }, [authLoading, runSearch, user]);
+  }, [authLoading, runSearch, urlInitialized, user]);
 
   const handleSearchSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -196,13 +209,14 @@ export default function RestaurantsPage() {
               type="button"
               onClick={() => handleChipClick(chip)}
               aria-pressed={active}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                 active
                   ? 'bg-brand-600 text-white shadow-sm'
                   : 'border border-stone-200 bg-white text-stone-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700'
               }`}
             >
-              {chip}
+              {chip !== 'All' && <CuisineIcon cuisine={chip} size={18} />}
+              <span>{chip}</span>
             </button>
           );
         })}
@@ -332,7 +346,13 @@ export default function RestaurantsPage() {
               selectedMenu.dishes.map((dish) => (
                 <div key={dish.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
                   <div className="flex items-start gap-3">
-                    <CuisineIcon cuisine={selectedMenu.restaurant.cuisine} size={40} />
+                    <CuisineIcon
+                      cuisine={selectedMenu.restaurant.cuisine}
+                      dishName={dish.name}
+                      vegType={dish.vegType}
+                      jainFriendly={dish.jainFriendly}
+                      size={52}
+                    />
                     <div className="space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <DietDot vegType={dish.vegType} jainFriendly={dish.jainFriendly} />

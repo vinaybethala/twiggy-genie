@@ -3,6 +3,7 @@
 import type { CartDto, OrderDto, OrderPreviewDto } from '@twiggy/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { EmptyCartIllustration, EmptyOrdersIllustration, SimulatedScooterIcon } from '@/components/EmptyIllustrations';
 import { CuisineIcon } from '@/components/FoodBadges';
 import { formatReadableOrderStatus, LiveOrderTracker } from '@/components/OrderTracker';
 import { useAuth } from '@/hooks/useAuth';
@@ -256,16 +257,25 @@ export default function OrdersPage() {
         </div>
 
         {!cart || cart.items.length === 0 ? (
-          <p className="py-6 text-sm text-stone-500">
-            Your cart is empty. Ask Genie or browse restaurants to add dishes.
-          </p>
+          <div className="py-6 text-center">
+            <EmptyCartIllustration />
+            <p className="mt-2 text-sm text-stone-500">
+              Your cart is empty. Ask Genie or browse restaurants to add dishes.
+            </p>
+          </div>
         ) : (
           <div className="mt-4 space-y-4">
             <div className="divide-y divide-stone-100">
               {cart.items.map((item) => (
                 <div key={item.dishId} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div className="flex items-center gap-3">
-                    <CuisineIcon cuisine={cart.restaurant?.cuisine ?? ''} size={40} />
+                    <CuisineIcon
+                      cuisine={cart.restaurant?.cuisine ?? ''}
+                      dishName={item.name}
+                      vegType={item.vegType}
+                      jainFriendly={item.jainFriendly}
+                      size={48}
+                    />
                     <div>
                       <p className="text-sm font-semibold text-ink">{item.name}</p>
                       <p className="text-xs text-stone-600">
@@ -407,7 +417,10 @@ export default function OrdersPage() {
       <section className="space-y-4">
         <h2 className="text-lg font-extrabold text-ink">Order History &amp; Live Tracking</h2>
         {orders.length === 0 ? (
-          <div className="tg-card p-6 text-sm text-stone-500">No simulated orders placed yet.</div>
+          <div className="tg-card p-8 text-center">
+            <EmptyOrdersIllustration />
+            <p className="mt-2 text-sm text-stone-500">No simulated orders placed yet.</p>
+          </div>
         ) : (
           orders.map((order) => (
             <article key={order.id} className="tg-card space-y-4 p-5">
@@ -435,6 +448,9 @@ export default function OrdersPage() {
                   </details>
                 </div>
                 <div className="flex items-center gap-2">
+                  {order.status === 'OUT_FOR_DELIVERY' && (
+                    <SimulatedScooterIcon className="h-6 w-8" />
+                  )}
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-semibold ${
                       order.status === 'DELIVERED'

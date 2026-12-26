@@ -30,4 +30,34 @@
   .tg-input {
     @apply block w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-stone-400 transition-colors focus:border-brand-500;
   }
+  .tg-wave-bar {
+    display: inline-block;
+    width: 3px;
+    border-radius: 9999px;
+    background: linear-gradient(180deg, #F45D01 0%, #FFB347 100%);
+    animation: tg-wave 0.9s ease-in-out infinite;
+  }
+}
+
+@keyframes tg-wave {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-wave-bar,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

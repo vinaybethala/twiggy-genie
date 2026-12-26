@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BrandMark } from '@/components/BrandMark';
+import { EmptyCartIllustration } from '@/components/EmptyIllustrations';
 import { CuisineIcon, DietDot } from '@/components/FoodBadges';
 import { formatReadableOrderStatus, LiveOrderTracker } from '@/components/OrderTracker';
 import { SafeMarkdown } from '@/components/SafeMarkdown';
@@ -28,6 +29,7 @@ const STARTER_PROMPTS = [
   'High-protein lunch',
   'Jain-friendly dinner',
   'Something quick with no peanuts',
+  'Mujhe kuch tasty aur spicy chahiye',
   'Show my usual order',
   'Find affordable evening snacks',
 ];
@@ -232,7 +234,12 @@ function RecommendationGrid({
               className="flex min-w-0 flex-col justify-between gap-2 rounded-xl border border-stone-200/90 bg-white p-2.5 transition-colors hover:border-stone-300"
             >
               <div className="flex items-start gap-2 min-w-0">
-                <CuisineIcon cuisine={rec.cuisine} />
+                <CuisineIcon
+                  cuisine={rec.cuisine}
+                  dishName={rec.dishName}
+                  vegType={rec.vegType}
+                  jainFriendly={rec.jainFriendly}
+                />
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-xs font-semibold leading-snug text-ink">
                     {rec.dishName}
@@ -894,13 +901,15 @@ function GenieWorkspace() {
       </div>
 
       {!cart || cart.items.length === 0 ? (
-        <div className="flex-1 overflow-y-auto py-4">
-          <p className="text-xs leading-relaxed text-stone-500">
-            Your cart is empty. Ask Genie for suggestions or tap Add on any compatible dish card.
+        <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-2 py-6 text-center">
+          <EmptyCartIllustration />
+          <p className="mt-2 text-xs font-semibold text-ink">Your cart is empty</p>
+          <p className="mt-1 max-w-[210px] text-[11px] leading-relaxed text-stone-500">
+            Ask Genie for suggestions or tap Add on any compatible dish card.
           </p>
-          <p className="mt-2 text-[11px] text-stone-500">
+          <p className="mt-3 rounded-full bg-canvas px-3 py-1 text-[11px] text-stone-600">
             Effective budget: <strong className="text-ink">₹{effectiveBudgetRupees}</strong>
-            {isStricterConvBudget ? ` (Profile default: ₹${profileBudgetRupees})` : ''}
+            {isStricterConvBudget ? ` (default ₹${profileBudgetRupees})` : ''}
           </p>
         </div>
       ) : (
@@ -918,7 +927,13 @@ function GenieWorkspace() {
             {cart.items.map((item) => (
               <li key={item.dishId} className="flex items-center justify-between gap-2 py-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <CuisineIcon cuisine={cart.restaurant?.cuisine ?? ''} size={32} />
+                  <CuisineIcon
+                    cuisine={cart.restaurant?.cuisine ?? ''}
+                    dishName={item.name}
+                    vegType={item.vegType}
+                    jainFriendly={item.jainFriendly}
+                    size={36}
+                  />
                   <div className="min-w-0">
                     <p className="line-clamp-2 font-medium leading-snug text-ink">{item.name}</p>
                     <p className="text-[11px] text-stone-500">₹{item.unitPriceRupees.toFixed(0)} each</p>
@@ -1241,9 +1256,24 @@ function GenieWorkspace() {
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
             {messages.length === 0 && !streaming && (
               <div className="flex flex-col items-center justify-center space-y-3.5 py-4 text-center">
-                <BrandMark size={44} />
+                <div className="relative flex h-20 w-20 items-center justify-center rounded-full border-2 border-accent/80 bg-gradient-to-br from-canvas to-white shadow-[0_8px_28px_rgba(244,93,1,0.14)]">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-1.5 rounded-full border border-brand-200/70"
+                  />
+                  <BrandMark size={44} />
+                </div>
                 <div className="max-w-md">
-                  <h2 className="text-base font-bold text-ink">What are you craving today?</h2>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">
+                    {(() => {
+                      const hour = new Date().getHours();
+                      return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+                    })()}{' '}
+                    · Your personal AI food concierge
+                  </p>
+                  <h2 className="mt-1 text-lg font-bold tracking-tight text-ink">
+                    What are you craving today?
+                  </h2>
                   <p className="mt-1 text-xs leading-relaxed text-stone-500">
                     Type or tap the mic (English or Hinglish). Real MCP tools enforce your diet,
                     listed allergen exclusions, and budget.
@@ -1290,7 +1320,12 @@ function GenieWorkspace() {
                             className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-2.5 py-2"
                           >
                             <div className="flex min-w-0 items-center gap-2">
-                              <CuisineIcon cuisine={rec.cuisine} />
+                              <CuisineIcon
+                  cuisine={rec.cuisine}
+                  dishName={rec.dishName}
+                  vegType={rec.vegType}
+                  jainFriendly={rec.jainFriendly}
+                />
                               <div className="min-w-0">
                                 <p className="line-clamp-1 text-xs font-semibold text-ink">
                                   {rec.dishName}
@@ -1530,11 +1565,17 @@ function GenieWorkspace() {
               <div
                 role="status"
                 aria-live="polite"
-                className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] text-danger"
+                className="flex items-center justify-between gap-2.5 rounded-xl border border-brand-200 bg-canvas px-3 py-1.5 text-[11px] text-ink shadow-sm"
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-danger" />
-                  <span className="truncate">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden="true" className="inline-flex h-4 shrink-0 items-center gap-[2px]">
+                    <span className="tg-wave-bar h-2" style={{ animationDelay: '0ms' }} />
+                    <span className="tg-wave-bar h-3.5" style={{ animationDelay: '120ms' }} />
+                    <span className="tg-wave-bar h-4" style={{ animationDelay: '240ms' }} />
+                    <span className="tg-wave-bar h-3" style={{ animationDelay: '360ms' }} />
+                    <span className="tg-wave-bar h-2" style={{ animationDelay: '480ms' }} />
+                  </span>
+                  <span className="truncate font-medium">
                     {voice.interimTranscript
                       ? `Listening: “${voice.interimTranscript}”`
                       : `Listening (${voice.language})… Speak now, then review and press Send.`}
@@ -1543,7 +1584,7 @@ function GenieWorkspace() {
                 <button
                   type="button"
                   onClick={voice.stopListening}
-                  className="shrink-0 font-semibold underline"
+                  className="shrink-0 rounded-full bg-brand-600 px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-brand-700"
                 >
                   Stop
                 </button>
