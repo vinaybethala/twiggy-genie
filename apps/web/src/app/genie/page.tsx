@@ -13,7 +13,8 @@ import type {
   ToolTraceDto,
 } from '@twiggy/shared';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { CuisineIcon, DietDot } from '@/components/FoodBadges';
 import { formatReadableOrderStatus, LiveOrderTracker } from '@/components/OrderTracker';
@@ -67,23 +68,95 @@ function getFriendlyStateLabel(state: ConfirmationState): string {
   return STATE_LABELS[state] ?? 'Ready to help';
 }
 
-function getReadableToolSummary(traces: ToolTraceDto[]): string[] {
-  const map: Readonly<Record<string, string>> = {
-    search_restaurants: 'Searched restaurants',
-    get_menu: 'Checked menu',
-    add_to_cart: 'Updated cart',
-    view_cart: 'Checked cart',
-    preview_order: 'Prepared order preview',
-    place_order: 'Placed simulated order',
-    track_order: 'Checked order status',
-    cancel_order: 'Cancelled order',
-  };
-  const labels = new Set<string>();
-  for (const t of traces) {
-    const label = map[t.toolName];
-    if (label) labels.add(t.success ? label : `${label} (blocked)`);
+const READABLE_TOOL_LABELS: Readonly<Record<string, string>> = {
+  search_restaurants: 'Searching compatible restaurants',
+  get_menu: 'Checking menu availability',
+  add_to_cart: 'Updating your cart',
+  view_cart: 'Checking your cart',
+  preview_order: 'Preparing secure order preview',
+  place_order: 'Confirming simulated order',
+  track_order: 'Tracking delivery status',
+  cancel_order: 'Cancelling simulated order',
+};
+
+function ToolActivityTimeline({ traces }: { traces: ToolTraceDto[] }) {
+  const [open, setOpen] = useState(false);
+  if (traces.length === 0) return null;
+  const anyBlocked = traces.some((t) => !t.success);
+
+  return (
+    <div className="mb-1.5 w-full max-w-[92%]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-medium text-stone-700 hover:border-brand-300 hover:bg-brand-50/40"
+      >
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 rounded-full ${anyBlocked ? 'bg-amber-500' : 'bg-ok'}`}
+        />
+        <span>
+          {traces.length} verified MCP step{traces.length === 1 ? '' : 's'}
+        </span>
+        <span className="text-stone-400">{open ? '▲' : '▼'}</span>
+      </button>
+
+      {open && (
+        <ol className="mt-1.5 space-y-1.5 rounded-xl border border-stone-200 bg-white p-2.5 text-[11px] shadow-sm">
+          {traces.map((t, idx) => (
+            <li key={`${t.toolName}-${idx}`} className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                    t.success ? 'bg-ok' : 'bg-danger'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="font-medium text-ink">
+                    {READABLE_TOOL_LABELS[t.toolName] ?? t.label}
+                  </p>
+                  <p className="font-mono text-[10px] text-stone-500">{t.toolName}</p>
+                </div>
+              </div>
+              <span
+                className={`shrink-0 text-[10px] font-semibold ${
+                  t.success ? 'text-ok' : 'text-danger'
+                }`}
+              >
+                {t.success ? 'ok' : t.errorCode ?? 'rejected'}
+                {t.durationMs > 0 ? ` · ${t.durationMs}ms` : ''}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function extractRequestedPreferences(messages: AgentMessageDto[]): {
+  spice: string | null;
+  maxEtaMin: number | null;
+} {
+  let spice: string | null = null;
+  let maxEtaMin: number | null = null;
+
+  for (const m of messages) {
+    if (m.role !== 'user') continue;
+    const text = m.content.toLowerCase();
+    if (/\b(less spicy|mild|not spicy|kam spicy)\b/.test(text)) spice = 'Mild / less spicy';
+    else if (/\b(very spicy|extra spicy|teekha|bahut spicy)\b/.test(text)) spice = 'Extra spicy';
+    else if (/\bspicy\b/.test(text)) spice = 'Spicy';
+
+    const etaMatch = text.match(/(?:within|under|in|less than)\s*(\d{1,3})\s*(?:min|mins|minutes?)\b/);
+    if (etaMatch?.[1]) {
+      const val = Number.parseInt(etaMatch[1], 10);
+      if (val >= 5 && val <= 180) maxEtaMin = val;
+    }
   }
-  return Array.from(labels);
+  return { spice, maxEtaMin };
 }
 
 function getRecommendationStatus(params: {
@@ -95,29 +168,29 @@ function getRecommendationStatus(params: {
 }): { compatible: boolean; label: string } {
   const { rec, cart, effectiveBudgetRupees, diet, allergens } = params;
   if (diet === 'veg' && rec.vegType !== 'veg') {
-    return { compatible: false, label: 'Not veg' };
+    return { compatible: false, label: 'Does not match your vegetarian preference' };
   }
   if (diet === 'jain' && (rec.vegType !== 'veg' || !rec.jainFriendly)) {
-    return { compatible: false, label: 'Not Jain' };
+    return { compatible: false, label: 'Does not match your Jain preference' };
   }
   if (diet === 'eggetarian' && rec.vegType === 'nonveg') {
-    return { compatible: false, label: 'Not eggetarian' };
+    return { compatible: false, label: 'Does not match your eggetarian preference' };
   }
   const hitAllergen = rec.allergens.find((a) => allergens.includes(a));
   if (hitAllergen) {
-    return { compatible: false, label: `Listed ${hitAllergen}` };
+    return { compatible: false, label: `Contains an excluded allergen (${hitAllergen})` };
   }
   const inCart = cart?.items.some((item) => item.dishId === rec.dishId);
   if (inCart) {
     return { compatible: true, label: 'In cart' };
   }
   if (cart && cart.items.length > 0 && cart.restaurant && cart.restaurant.id !== rec.restaurantId) {
-    return { compatible: false, label: 'Other restaurant' };
+    return { compatible: false, label: 'Cart has items from another restaurant' };
   }
   const currentSubtotal = cart?.subtotalRupees ?? 0;
   const projectedTotal = currentSubtotal + rec.priceRupees + DELIVERY_FEE_RUPEES;
   if (projectedTotal > effectiveBudgetRupees) {
-    return { compatible: false, label: `Over ₹${effectiveBudgetRupees} budget` };
+    return { compatible: false, label: `Exceeds your active budget (₹${effectiveBudgetRupees})` };
   }
   return { compatible: true, label: 'Matches your listed restrictions' };
 }
@@ -215,8 +288,10 @@ function RecommendationGrid({
   );
 }
 
-export default function GeniePage() {
+function GenieWorkspace() {
+  const searchParams = useSearchParams();
   const { user, loading: authLoading } = useAuth();
+  const promptAppliedRef = useRef(false);
   const [conversations, setConversations] = useState<ConversationSummaryDto[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [stateVersion, setStateVersion] = useState<number>(1);
@@ -278,6 +353,17 @@ export default function GeniePage() {
     const set = new Set<string>([...(user?.profile?.allergens ?? []), ...activeAllergens]);
     return Array.from(set).sort();
   }, [activeAllergens, user?.profile?.allergens]);
+
+  const requestedPrefs = useMemo(() => extractRequestedPreferences(messages), [messages]);
+
+  useEffect(() => {
+    if (promptAppliedRef.current) return;
+    const prefill = searchParams.get('prompt');
+    if (prefill?.trim()) {
+      promptAppliedRef.current = true;
+      setInput(prefill.trim().slice(0, 2000));
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -1063,6 +1149,49 @@ export default function GeniePage() {
             </div>
           </div>
 
+          {/* Interactive Safety Indicators Strip */}
+          <div
+            aria-label="Active safety restrictions and preferences"
+            className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-stone-100 bg-canvas/70 px-4 py-1.5 text-[10px]"
+          >
+            <span className="font-semibold text-stone-500">Enforced:</span>
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-ok">
+              {displayedDiet}
+            </span>
+            {displayedAllergens.length > 0 ? (
+              displayedAllergens.map((a) => (
+                <span
+                  key={a}
+                  className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-900"
+                >
+                  no {a}
+                </span>
+              ))
+            ) : (
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600">
+                no listed allergens
+              </span>
+            )}
+            <span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">
+              ₹{effectiveBudgetRupees} cap
+            </span>
+            {(requestedPrefs.spice || requestedPrefs.maxEtaMin) && (
+              <>
+                <span className="ml-1 font-semibold text-stone-500">Requested:</span>
+                {requestedPrefs.spice && (
+                  <span className="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-stone-700">
+                    {requestedPrefs.spice}
+                  </span>
+                )}
+                {requestedPrefs.maxEtaMin && (
+                  <span className="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-stone-700">
+                    ≤{requestedPrefs.maxEtaMin}m ETA
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+
           {/* Collapsible Developer Details Panel */}
           {devOpen && (
             <div className="shrink-0 border-b border-stone-200 bg-stone-50 px-4 py-2.5 text-[11px] text-stone-700">
@@ -1190,33 +1319,13 @@ export default function GeniePage() {
               </div>
             )}
 
-            {messages.map((msg) => {
-              const activityLabels =
-                msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0
-                  ? getReadableToolSummary(msg.toolTrace)
-                  : [];
-              return (
+            {messages.map((msg) => (
               <div
                 key={msg.id}
                 className={`flex min-w-0 flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
-                {activityLabels.length > 0 && (
-                  <div className="mb-1 flex flex-wrap gap-1">
-                    {activityLabels.map((lbl) => (
-                      <span
-                        key={lbl}
-                        className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-medium text-stone-600"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            lbl.includes('(blocked)') ? 'bg-amber-500' : 'bg-ok'
-                          }`}
-                        />
-                        {lbl}
-                      </span>
-                    ))}
-                  </div>
+                {msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0 && (
+                  <ToolActivityTimeline traces={msg.toolTrace} />
                 )}
                 <div
                   className={`flex max-w-[92%] items-start gap-2 ${
@@ -1289,8 +1398,7 @@ export default function GeniePage() {
                   />
                 )}
               </div>
-              );
-            })}
+            ))}
 
             {streaming && (
               <div className="flex flex-col items-start space-y-1.5">
@@ -1575,5 +1683,19 @@ export default function GeniePage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+export default function GeniePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex flex-1 items-center justify-center py-12">
+          <p className="text-sm text-stone-600">Loading Genie workspace…</p>
+        </div>
+      }
+    >
+      <GenieWorkspace />
+    </Suspense>
   );
 }

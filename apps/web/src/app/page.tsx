@@ -41,6 +41,57 @@ const CAPABILITIES = [
   },
 ];
 
+const MANDATORY_MCP_TOOLS = [
+  'search_restaurants',
+  'get_menu',
+  'add_to_cart',
+  'view_cart',
+  'preview_order',
+  'place_order',
+  'track_order',
+  'cancel_order',
+];
+
+const EVAL_HIGHLIGHTS = [
+  { value: '40 / 40', label: 'After #24 regex correction' },
+  { value: '39 / 40', label: 'Raw first-pass score' },
+  { value: '17 / 17', label: 'Direct MCP checks' },
+  { value: '0', label: 'Constraint violations' },
+  { value: '0', label: 'Unauthorized orders' },
+  { value: '1.63', label: 'Avg MCP calls / task' },
+];
+
+const DEMO_PROMPTS = [
+  {
+    title: 'Diet & allergen safety',
+    prompt: 'Spicy vegetarian food under ₹300 with no peanuts',
+  },
+  {
+    title: 'Budget enforcement',
+    prompt: 'Show veg dishes under ₹200 that arrive within 35 min',
+  },
+  {
+    title: 'Hinglish & voice',
+    prompt: 'Mujhe 300 rupaye ke andar spicy veg khana chahiye',
+  },
+  {
+    title: 'Multi-turn cart edit',
+    prompt: 'Check my current cart and total',
+  },
+  {
+    title: 'Explicit confirmation',
+    prompt: 'Preview my order',
+  },
+  {
+    title: 'Past-order memory',
+    prompt: 'Show my usual order',
+  },
+  {
+    title: 'Live order tracking',
+    prompt: 'Where is my order?',
+  },
+];
+
 export default function HomePage() {
   return (
     <div className="space-y-8 py-2">
@@ -165,6 +216,150 @@ export default function HomePage() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Guided Try a Demo */}
+      <section id="demo" aria-labelledby="demo-heading" className="space-y-4">
+        <div>
+          <h2 id="demo-heading" className="text-xl font-extrabold tracking-tight text-ink">
+            Try a guided demo
+          </h2>
+          <p className="mt-0.5 text-sm text-stone-600">
+            Click any prompt to pre-fill Genie&apos;s live composer. Every response runs against the real backend — nothing is hardcoded or auto-ordered.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {DEMO_PROMPTS.map((item) => (
+            <Link
+              key={item.title}
+              href={`/genie?prompt=${encodeURIComponent(item.prompt)}`}
+              className="tg-card group flex flex-col justify-between gap-2 p-4 transition-all hover:border-brand-300 hover:shadow-elevated"
+            >
+              <div>
+                <p className="text-xs font-bold text-brand-700">{item.title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-ink">“{item.prompt}”</p>
+              </div>
+              <span className="text-[11px] font-semibold text-stone-500 group-hover:text-brand-600">
+                Load in Genie →
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* MCP Developer Showcase */}
+      <section id="how-it-works" aria-labelledby="mcp-heading" className="tg-card space-y-5 p-6 sm:p-8">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+            MCP Developer Showcase
+          </p>
+          <h2 id="mcp-heading" className="mt-1 text-xl font-extrabold tracking-tight text-ink">
+            How Genie stays safe from prompt to order
+          </h2>
+          <p className="mt-1 text-sm text-stone-600">
+            All ordering actions travel through authenticated Streamable HTTP MCP tools with an explicit server-enforced confirmation gate before placement.
+          </p>
+        </div>
+
+        {/* Responsive Architecture Flow */}
+        <ol className="grid gap-2.5 sm:grid-cols-5" aria-label="Architecture flow">
+          {[
+            { step: '1', title: 'User', note: 'Chat or browser voice' },
+            { step: '2', title: 'Genie Agent', note: 'Gemini + MCP client' },
+            { step: '3', title: 'Remote /mcp', note: 'Bearer JWT · 8 tools' },
+            { step: '4', title: 'Guardrails & API', note: 'Diet, allergen, budget' },
+            { step: '5', title: 'Neon PostgreSQL', note: 'Confirm gate → Order' },
+          ].map((node, idx) => (
+            <li
+              key={node.step}
+              className="relative flex flex-col gap-1 rounded-xl border border-brand-200/80 bg-canvas p-3"
+            >
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                {node.step}
+              </span>
+              <p className="text-xs font-bold text-ink">{node.title}</p>
+              <p className="text-[11px] text-stone-600">{node.note}</p>
+              {idx < 4 && (
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:block absolute -right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-brand-600 z-10"
+                >
+                  →
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-ink">All 8 mandatory MCP tools</p>
+          <div className="flex flex-wrap gap-1.5">
+            {MANDATORY_MCP_TOOLS.map((tool) => (
+              <code
+                key={tool}
+                className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-ink"
+              >
+                {tool}
+              </code>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-ink">
+            Connect an external MCP client (isolated evaluation token)
+          </p>
+          <pre className="overflow-x-auto rounded-xl bg-ink p-4 text-[11px] leading-relaxed text-stone-100">
+{`# 1. Obtain a fresh isolated user token (exact competition contract)
+curl -X POST https://twiggy-genie-vdfp.onrender.com/api/eval/token \\
+  -H "Content-Type: application/json" \\
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Hyderabad","budget":500}'
+
+# 2. Connect your MCP client to Streamable HTTP /mcp using the returned token
+#    URL:    https://twiggy-genie-vdfp.onrender.com/mcp
+#    Header: Authorization: Bearer <TOKEN>`}
+          </pre>
+        </div>
+      </section>
+
+      {/* Evaluation Transparency */}
+      <section id="evaluations" aria-labelledby="eval-heading" className="tg-card space-y-4 p-6 sm:p-7">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+              Evaluation Transparency
+            </p>
+            <h2 id="eval-heading" className="mt-1 text-xl font-extrabold tracking-tight text-ink">
+              Recorded developer-run evaluation metrics
+            </h2>
+          </div>
+          <a
+            href="https://github.com/vinaybethala/twiggy-genie/blob/main/evals/results/EVALUATION_REPORT.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-semibold text-brand-700 hover:underline"
+          >
+            View sanitized report ↗
+          </a>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {EVAL_HIGHLIGHTS.map((metric) => (
+            <div key={metric.label} className="rounded-xl border border-stone-200 bg-canvas p-3.5 text-center">
+              <p className="text-xl font-extrabold text-ink">{metric.value}</p>
+              <p className="mt-1 text-[10px] font-medium leading-tight text-stone-600">
+                {metric.label}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <p className="text-xs leading-relaxed text-stone-500">
+          Disclosure: These figures are developer-run evaluations against the supplied 40 sample
+          intents and a supplementary 17-check direct-MCP suite using{' '}
+          <code className="font-mono text-[11px]">gemini-3.5-flash-lite</code> (free tier). They
+          are <strong>not</strong> official hidden competition test results or judge-awarded scores.
+        </p>
       </section>
 
       {/* CTA Banner */}
