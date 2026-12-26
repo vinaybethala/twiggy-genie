@@ -1271,8 +1271,9 @@ function GenieWorkspace() {
                     })()}{' '}
                     · Your personal AI food concierge
                   </p>
-                  <h2 className="mt-1 text-lg font-bold tracking-tight text-ink">
-                    What are you craving today?
+                  <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
+                    What are you craving{' '}
+                    <em className="italic text-brand-600">today?</em>
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-stone-500">
                     Type or tap the mic (English or Hinglish). Real MCP tools enforce your diet,

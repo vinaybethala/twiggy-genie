@@ -88,34 +88,30 @@ export function CuisineArtwork({
 }) {
   const { src, alt } = resolveFoodImage({ cuisine });
   return (
-    <div className="group relative h-44 w-full overflow-hidden bg-stone-100">
+    <div className="group relative h-52 w-full overflow-hidden bg-linen">
       <Image
         src={src}
         alt={alt}
         fill
         sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-        className="object-cover transition-transform duration-300 group-hover:scale-105"
+        className="object-cover transition-transform duration-500 group-hover:scale-105"
         loading="lazy"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-ink/60 via-ink/10 to-transparent"
+        className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-ink/45 to-transparent"
       />
 
-      <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-ink shadow-sm">
-        {cuisine}
-      </span>
-
-      <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-bold text-ok shadow-sm">
+      <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-ink shadow-sm">
         <span>{rating.toFixed(1)}</span>
-        <span aria-hidden="true">★</span>
+        <span aria-hidden="true" className="text-ok">★</span>
       </span>
 
-      <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-[10px]">
-        <span className="rounded-full bg-ink/80 px-2.5 py-0.5 font-semibold text-white backdrop-blur-sm">
-          {openLabel ?? `~${etaMinutes} min ETA`}
+      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
+        <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-ink shadow-sm">
+          {openLabel ?? `~${etaMinutes} min`}
         </span>
-        <span className="rounded-full bg-white/85 px-2 py-0.5 text-[9px] font-medium text-stone-700">
+        <span className="text-[9px] font-medium text-white/90 drop-shadow">
           Representative photo
         </span>
       </div>

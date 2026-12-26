@@ -44,10 +44,10 @@ export function Navbar() {
   };
 
   const navLinkClass = (href: string) =>
-    `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
+    `rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
       pathname === href
-        ? 'bg-brand-50 text-brand-700'
-        : 'text-stone-700 hover:bg-stone-100 hover:text-ink'
+        ? 'bg-cream text-brand-700 font-semibold'
+        : 'text-stone-700 hover:bg-cream/80 hover:text-ink'
     }`;
 
   const displayName = user?.name?.trim() || user?.email?.split('@')[0] || 'Account';
@@ -58,15 +58,15 @@ export function Navbar() {
     .join('') || 'U';
 
   return (
-    <header className="sticky top-0 z-30 h-14 shrink-0 border-b border-stone-200/90 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-stone-200/60 bg-canvas/90 backdrop-blur-md">
       <nav
         aria-label="Primary navigation"
         className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6"
       >
         <div className="flex items-center gap-3 min-w-0">
           <Link href={user ? '/genie' : '/'} className="flex items-center gap-2.5 text-ink shrink-0">
-            <BrandMark size={34} />
-            <span className="text-base font-extrabold tracking-tight">Twiggy Genie</span>
+            <BrandMark size={36} />
+            <span className="font-display text-lg font-bold tracking-tight">Twiggy Genie</span>
           </Link>
 
           {!loading && user?.profile?.city && (
@@ -194,7 +194,7 @@ export function Navbar() {
               <Link href="/login" className={navLinkClass('/login')}>
                 Sign in
               </Link>
-              <Link href="/signup" className="tg-btn-primary ml-1 px-4 py-1.5 text-xs">
+              <Link href="/signup" className="tg-btn-primary ml-1.5 px-5 py-2 text-xs">
                 Get started
               </Link>
             </>

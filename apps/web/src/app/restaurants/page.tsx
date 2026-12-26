@@ -176,13 +176,17 @@ export default function RestaurantsPage() {
   const pageEnd = Math.min(total, offset + results.length);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink">Explore restaurants</h1>
-          <p className="mt-0.5 text-sm text-stone-600">
-            Open restaurants in <strong>{user.profile?.city}</strong> matching{' '}
-            <strong>{user.profile?.diet}</strong>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand-700">
+            Open in {user.profile?.city}
+          </p>
+          <h1 className="mt-0.5 font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+            Explore restaurants
+          </h1>
+          <p className="mt-1 text-sm text-stone-600">
+            Showing dishes matching <strong>{user.profile?.diet}</strong>
             {user.profile?.allergens.length
               ? ` · excluding listed ${user.profile.allergens.join(', ')}`
               : ''}
@@ -199,8 +203,12 @@ export default function RestaurantsPage() {
         </div>
       </div>
 
-      {/* Cuisine category chips */}
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by cuisine">
+      {/* Cuisine category chips — single horizontal scroll row on mobile */}
+      <div
+        className="flex gap-2 overflow-x-auto pb-1"
+        role="group"
+        aria-label="Filter by cuisine"
+      >
         {CUISINE_CHIPS.map((chip) => {
           const active = (chip === 'All' && !cuisine) || cuisine === chip;
           return (
@@ -209,20 +217,27 @@ export default function RestaurantsPage() {
               type="button"
               onClick={() => handleChipClick(chip)}
               aria-pressed={active}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-2 pr-3.5 text-xs font-semibold transition-all ${
                 active
-                  ? 'bg-brand-600 text-white shadow-sm'
-                  : 'border border-stone-200 bg-white text-stone-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'border border-stone-200/90 bg-white text-stone-700 hover:border-brand-300 hover:bg-cream hover:text-ink'
               }`}
             >
-              {chip !== 'All' && <CuisineIcon cuisine={chip} size={18} />}
-              <span>{chip}</span>
+              {chip !== 'All' && (
+                <span className="overflow-hidden rounded-full">
+                  <CuisineIcon cuisine={chip} size={22} />
+                </span>
+              )}
+              <span className={chip === 'All' ? 'pl-1.5' : ''}>{chip}</span>
             </button>
           );
         })}
       </div>
 
-      <form onSubmit={handleSearchSubmit} className="tg-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <form
+        onSubmit={handleSearchSubmit}
+        className="grid gap-3 rounded-2xl border border-stone-200/70 bg-linen/70 p-4 sm:grid-cols-2 lg:grid-cols-5"
+      >
         <input
           type="text"
           value={query}
@@ -424,22 +439,27 @@ export default function RestaurantsPage() {
           rating, or ETA filters.
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {results.map((r) => (
             <article
               key={r.id}
-              className="tg-card flex flex-col justify-between overflow-hidden transition-shadow hover:shadow-elevated"
+              className="tg-card flex flex-col justify-between overflow-hidden rounded-3xl transition-all hover:-translate-y-0.5 hover:shadow-elevated"
             >
               <div>
                 <CuisineArtwork cuisine={r.cuisine} rating={r.rating} etaMinutes={r.minEtaMinutes} />
-                <div className="p-4">
+                <div className="p-5">
                   <div className="min-w-0">
-                    <h3 className="line-clamp-1 text-base font-bold text-ink">{r.name}</h3>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-brand-700">
+                      {r.cuisine}
+                    </p>
+                    <h3 className="mt-0.5 line-clamp-1 text-lg font-bold tracking-tight text-ink">
+                      {r.name}
+                    </h3>
                     <p className="mt-0.5 text-xs text-stone-500">
-                      {r.cuisine} · {r.distanceKm} km · ~{r.minEtaMinutes} min ETA
+                      {r.distanceKm} km away · ~{r.minEtaMinutes} min simulated ETA
                     </p>
                   </div>
-                  <ul className="mt-3 space-y-1.5 border-t border-stone-100 pt-2.5 text-xs text-stone-700">
+                  <ul className="mt-3.5 space-y-1.5 border-t border-stone-100 pt-3 text-xs text-stone-700">
                     {r.matchingDishes.slice(0, 3).map((d) => (
                       <li key={d.id} className="flex items-center justify-between gap-2">
                         <span className="truncate">{d.name}</span>
@@ -451,7 +471,7 @@ export default function RestaurantsPage() {
                   </ul>
                 </div>
               </div>
-              <div className="px-4 pb-4">
+              <div className="px-5 pb-5">
                 <button
                   type="button"
                   disabled={menuLoading}

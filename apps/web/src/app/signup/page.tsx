@@ -99,49 +99,42 @@ export default function SignupPage() {
 
   return (
     <div className="mx-auto max-w-5xl py-4">
-      <div className="tg-card grid overflow-hidden lg:grid-cols-12 shadow-elevated">
-        {/* Left editorial food visual */}
-        <div className="relative hidden flex-col justify-between bg-canvas p-8 lg:col-span-5 lg:flex overflow-hidden">
+      <div className="tg-card grid overflow-hidden rounded-[2rem] shadow-elevated lg:grid-cols-12">
+        {/* Left bright editorial food visual */}
+        <div className="relative hidden flex-col justify-between overflow-hidden bg-[#efe8dd] p-8 lg:col-span-5 lg:flex">
           <Image
             src={HERO_IMAGES.authBowl}
             alt="Fresh vegetarian grain and salad bowl (representative photo)"
             fill
             sizes="42vw"
-            className="object-cover"
+            className="object-cover object-bottom"
             priority
           />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-ink/85 via-ink/35 to-ink/20"
-          />
-          <div className="relative z-10 flex items-center gap-2.5 text-white">
-            <BrandMark size={34} />
-            <span className="text-lg font-extrabold tracking-tight">Twiggy Genie</span>
-          </div>
-          <div className="relative z-10 space-y-3 text-white">
-            <h2 className="text-2xl font-extrabold leading-tight tracking-tight">
-              Good food starts with
-              <br />a conversation.
+          <div className="relative z-10 space-y-4">
+            <div className="flex items-center gap-2.5 text-ink">
+              <BrandMark size={34} />
+              <span className="font-display text-lg font-bold tracking-tight">Twiggy Genie</span>
+            </div>
+            <h2 className="font-display text-3xl font-bold leading-[1.08] tracking-tight text-ink">
+              Set your rules once.
+              <br />
+              <em className="italic text-brand-600">Order safely every time.</em>
             </h2>
-            <p className="text-xs leading-relaxed text-white/90">
-              Set your preferences once — every search, cart mutation, and voice request enforces
-              them automatically.
-            </p>
-            <ul className="space-y-1.5 text-xs text-white/90">
-              <li>✓ 120 restaurants &amp; 3,000 catalogue dishes</li>
-              <li>✓ Veg, Jain, eggetarian &amp; allergen checks</li>
-              <li>✓ Voice &amp; Hinglish support (₹0 cost)</li>
-            </ul>
           </div>
+          <ul className="relative z-10 space-y-1.5 rounded-2xl bg-white/90 p-3.5 text-xs font-medium text-ink shadow-sm backdrop-blur-sm">
+            <li>✓ 120 restaurants &amp; 3,000 catalogue dishes</li>
+            <li>✓ Veg, Jain, eggetarian &amp; allergen checks</li>
+            <li>✓ Voice &amp; Hinglish support (₹0 cost)</li>
+          </ul>
         </div>
 
         {/* Right sign-up form */}
-        <div className="bg-white p-6 sm:p-8 lg:col-span-7">
+        <div className="bg-white p-6 sm:p-9 lg:col-span-7">
           <div className="mb-5">
             <Link href="/" className="text-xs font-medium text-stone-500 hover:text-brand-600">
               ← Back to Home
             </Link>
-            <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-ink">
+            <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-ink">
               Create your account
             </h1>
             <p className="mt-1 text-sm text-stone-600">

@@ -49,53 +49,47 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-5xl py-4">
-      <div className="tg-card grid overflow-hidden lg:grid-cols-12 shadow-elevated">
-        {/* Left editorial food visual */}
-        <div className="relative hidden flex-col justify-between bg-canvas p-8 lg:col-span-6 lg:flex overflow-hidden">
+      <div className="tg-card grid overflow-hidden rounded-[2rem] shadow-elevated lg:grid-cols-12">
+        {/* Left bright editorial food visual (inspired by sunlit cream split layout) */}
+        <div className="relative hidden min-h-[540px] flex-col justify-between overflow-hidden bg-[#efe8dd] p-8 lg:col-span-6 lg:flex">
           <Image
             src={HERO_IMAGES.authBowl}
             alt="Fresh vegetarian grain and salad bowl (representative photo)"
             fill
             sizes="50vw"
-            className="object-cover"
+            className="object-cover object-bottom"
             priority
           />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/35 to-ink/20"
-          />
-          <div className="relative z-10 flex items-center gap-2.5 text-white">
-            <BrandMark size={34} />
-            <span className="text-lg font-extrabold tracking-tight">Twiggy Genie</span>
-          </div>
-          <div className="relative z-10 space-y-3 text-white">
-            <h2 className="text-3xl font-extrabold leading-tight tracking-tight">
-              Crave it. Say it.
-              <br />
-              Order it safely.
-            </h2>
-            <p className="max-w-sm text-sm leading-relaxed text-white/90">
-              Your dietary rules, listed allergen exclusions, delivery city, and authorized budget
-              stay enforced across every AI conversation and MCP tool call.
-            </p>
-            <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-medium">
-              <span className="rounded-full bg-white/20 px-3 py-1 backdrop-blur-sm">
-                Deterministic guardrails
-              </span>
-              <span className="rounded-full bg-white/20 px-3 py-1 backdrop-blur-sm">
-                Explicit confirm gate
-              </span>
+          <div className="relative z-10 space-y-4">
+            <div className="flex items-center gap-2.5 text-ink">
+              <BrandMark size={34} />
+              <span className="font-display text-lg font-bold tracking-tight">Twiggy Genie</span>
             </div>
+            <h2 className="font-display text-4xl font-bold leading-[1.08] tracking-tight text-ink">
+              Good food,
+              <br />
+              safe choices,
+              <br />
+              <em className="italic text-brand-600">effortless ordering.</em>
+            </h2>
+          </div>
+          <div className="relative z-10 flex flex-wrap gap-2 text-[11px] font-semibold text-ink">
+            <span className="rounded-full bg-white/90 px-3 py-1 shadow-sm backdrop-blur-sm">
+              Deterministic guardrails
+            </span>
+            <span className="rounded-full bg-white/90 px-3 py-1 shadow-sm backdrop-blur-sm">
+              Explicit confirm gate
+            </span>
           </div>
         </div>
 
         {/* Right sign-in form */}
-        <div className="flex flex-col justify-center bg-white p-7 sm:p-10 lg:col-span-6">
+        <div className="flex flex-col justify-center bg-white p-7 sm:p-11 lg:col-span-6">
           <div className="mb-6">
             <Link href="/" className="text-xs font-medium text-stone-500 hover:text-brand-600">
               ← Back to Home
             </Link>
-            <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-ink">
+            <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-ink">
               Welcome back
             </h1>
             <p className="mt-1 text-sm text-stone-600">

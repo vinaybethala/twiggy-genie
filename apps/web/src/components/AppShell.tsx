@@ -21,20 +21,22 @@ export function AppShell({ children }: { children: ReactNode }) {
         className={
           isGenieWorkspace
             ? 'mx-auto flex w-full max-w-[1440px] min-h-0 flex-1 flex-col px-3 py-2.5 sm:px-4 lg:overflow-hidden'
-            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6'
+            : pathname === '/'
+              ? 'w-full flex-1'
+              : 'mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-6'
         }
       >
         {children}
       </main>
       {!isGenieWorkspace && (
-        <footer className="mt-8 border-t border-brand-200/70 bg-white">
-          <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 text-xs text-stone-600 sm:grid-cols-3 sm:px-6">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-ink">
-                <BrandMark size={28} />
-                <span className="text-sm font-extrabold tracking-tight">Twiggy Genie</span>
+        <footer className="border-t border-stone-200/70 bg-white">
+          <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 text-xs text-stone-600 sm:grid-cols-3 sm:px-6">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5 text-ink">
+                <BrandMark size={30} />
+                <span className="font-display text-base font-bold tracking-tight">Twiggy Genie</span>
               </div>
-              <p className="leading-relaxed text-stone-500">
+              <p className="max-w-xs leading-relaxed text-stone-500">
                 AI-first food ordering built for India AI Open 2026 on the Model Context Protocol
                 (MCP) with deterministic safety guardrails.
               </p>

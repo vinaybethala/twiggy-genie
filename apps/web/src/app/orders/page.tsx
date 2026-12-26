@@ -165,7 +165,15 @@ export default function OrdersPage() {
   }, []);
 
   if (authLoading) {
-    return <p className="py-10 text-center text-sm text-stone-600">Loading orders…</p>;
+    return (
+      <div className="space-y-5 py-4" aria-label="Loading orders">
+        <div className="h-9 w-56 animate-pulse rounded-xl bg-cream" />
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="tg-card h-72 animate-pulse bg-white" />
+          <div className="tg-card h-72 animate-pulse bg-white" />
+        </div>
+      </div>
+    );
   }
 
   if (!user) {
@@ -189,7 +197,7 @@ export default function OrdersPage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink">Orders &amp; Cart</h1>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">Orders &amp; Cart</h1>
           <p className="text-sm text-stone-600">
             Simulated lifecycle updates stream live over authenticated SSE with polling fallback.
           </p>
