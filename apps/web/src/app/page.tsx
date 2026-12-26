@@ -1,76 +1,181 @@
 import Link from 'next/link';
+import { BrandMark } from '@/components/BrandMark';
 
-const PILLARS = [
+const STATS = [
+  { value: '120', label: 'Restaurants across India' },
+  { value: '3,000', label: 'Catalogue dishes' },
+  { value: '6', label: 'Cities supported' },
+  { value: '8', label: 'Standard MCP tools' },
+];
+
+const CAPABILITIES = [
   {
-    title: 'How Genie works',
-    body: 'Describe cravings, diet, spice level, and budget in plain language. Genie discovers real dishes through authenticated MCP tools and keeps every price grounded in PostgreSQL.',
+    title: 'Order in natural language',
+    body: 'Ask for cravings, spice level, or budgets in English or Hinglish. Genie queries live catalogue records over MCP.',
+    icon: 'M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z',
   },
   {
-    title: 'MCP interoperability',
-    body: 'Exposes eight standard Model Context Protocol tools over Streamable HTTP (/mcp), letting both our web assistant and external MCP clients share the exact same backend.',
+    title: 'Dietary & allergen guardrails',
+    body: 'Veg, Jain, eggetarian, listed allergen exclusions, closed-restaurant blocking, and budget caps run deterministically on the server.',
+    icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z',
   },
   {
-    title: 'Deterministic safety',
-    body: 'Diet compatibility, listed allergen exclusions, closed-restaurant blocking, and authorized budgets are enforced in server code—never left solely to an AI prompt.',
+    title: 'Speak instead of typing',
+    body: 'Browser-native voice input (English India, Hindi/Hinglish, Telugu) keeps transcripts editable before sending—at ₹0 cost.',
+    icon: 'M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8',
   },
   {
-    title: 'Explicit confirmation',
-    body: 'Every order pauses for your approval after preview, using encrypted single-use tokens. Orders strictly above ₹2,000 require a second distinct confirmation step.',
+    title: 'Review before confirming',
+    body: 'Every simulated order pauses for explicit approval after preview. Totals above ₹2,000 require a second distinct confirmation.',
+    icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4',
+  },
+  {
+    title: 'Track simulated orders live',
+    body: 'Follow status changes from Placed to Delivered over authenticated Server-Sent Events with automatic polling fallback.',
+    icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',
+  },
+  {
+    title: 'Connect through MCP',
+    body: 'Eight standard Streamable HTTP tools (/mcp) let external AI assistants and evaluators share the exact same safe backend.',
+    icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1',
   },
 ];
 
 export default function HomePage() {
   return (
-    <div className="space-y-8 py-4">
-      <section className="tg-card p-7 sm:p-10">
-        <div className="max-w-2xl space-y-4">
-          <p className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-            India AI Open 2026 · Built on MCP
-          </p>
-          <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Order food in plain language, backed by strict safety guardrails.
-          </h1>
-          <p className="text-base leading-relaxed text-stone-600">
-            Twiggy Genie pairs a conversational AI assistant with a deterministic commerce backend
-            so your dietary rules, allergen exclusions, and budgets stay enforced from search to
-            order confirmation.
-          </p>
-          <div className="flex flex-wrap gap-3 pt-2">
-            <Link href="/genie" className="tg-btn-primary px-5 py-3">
-              Start ordering with Genie
-            </Link>
-            <Link href="/restaurants" className="tg-btn-secondary px-5 py-3">
-              Explore restaurants
-            </Link>
+    <div className="space-y-8 py-2">
+      {/* Hero */}
+      <section className="tg-card overflow-hidden p-6 sm:p-10 shadow-elevated">
+        <div className="grid items-center gap-8 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-7">
+            <p className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand-600" aria-hidden="true" />
+              India AI Open 2026 · Powered by MCP
+            </p>
+            <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-5xl sm:leading-[1.1]">
+              Hungry? <span className="text-brand-600">Just ask Genie.</span>
+            </h1>
+            <p className="max-w-xl text-base leading-relaxed text-stone-600">
+              Order food using plain language or voice—with your diet, listed allergen exclusions,
+              and budget enforced deterministically before any simulated order is placed.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <Link href="/genie" className="tg-btn-primary px-6 py-3 shadow-sm">
+                Start ordering
+              </Link>
+              <Link href="/restaurants" className="tg-btn-secondary px-6 py-3">
+                Explore restaurants
+              </Link>
+            </div>
+            <p className="text-xs text-stone-500">
+              Simulated orders, payments, and delivery ETAs only · No real charges or deliveries occur.
+            </p>
           </div>
-          <p className="pt-1 text-xs text-stone-500">
-            Disclosure: All orders, payments, and delivery ETAs in Twiggy Genie are simulated for
-            demonstration and evaluation. No real charges or deliveries occur.
-          </p>
+
+          {/* Illustrative conversation preview */}
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl border border-brand-200/80 bg-canvas p-4 shadow-card space-y-3">
+              <div className="flex items-center justify-between border-b border-brand-200/60 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <BrandMark size={28} />
+                  <div>
+                    <p className="text-xs font-bold text-ink">Genie Assistant</p>
+                    <p className="text-[10px] text-stone-500">Illustrative preview</p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-ok">
+                  Matches restrictions
+                </span>
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-brand-600 px-3.5 py-2 text-white">
+                  Spicy vegetarian food under ₹300, no peanuts
+                </div>
+                <div className="max-w-[92%] space-y-2 rounded-2xl rounded-tl-sm border border-stone-200 bg-white px-3.5 py-2.5 text-ink">
+                  <div className="flex flex-wrap gap-1">
+                    <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-medium text-brand-700">
+                      Searched restaurants
+                    </span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-ok">
+                      Checked diet &amp; budget
+                    </span>
+                  </div>
+                  <p className="leading-relaxed text-stone-700">
+                    Found compatible vegetarian options matching your listed peanut exclusion and
+                    ₹300 cap. Sign in to view live dishes and prices in your city.
+                  </p>
+                  <div className="flex items-center justify-between rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-[11px]">
+                    <span className="font-semibold text-ink">Explicit preview &amp; confirm</span>
+                    <span className="rounded-md bg-ok px-2 py-0.5 text-[10px] font-semibold text-white">
+                      Safe checkout
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-white px-3 py-2 text-[11px] text-stone-400">
+                <span>Type or speak in English / Hinglish…</span>
+                <span className="rounded-lg bg-brand-600 px-2.5 py-1 text-[10px] font-semibold text-white">
+                  Send
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section aria-labelledby="features-heading" className="grid gap-4 sm:grid-cols-2">
-        <h2 id="features-heading" className="sr-only">
-          Platform capabilities
-        </h2>
-        {PILLARS.map((item) => (
-          <div key={item.title} className="tg-card p-6">
-            <h3 className="text-sm font-bold text-ink">{item.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-stone-600">{item.body}</p>
+      {/* Verified dataset stats */}
+      <section aria-label="Verified dataset statistics" className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+        {STATS.map((stat) => (
+          <div key={stat.label} className="tg-card p-5 text-center">
+            <p className="text-2xl font-extrabold tracking-tight text-brand-600 sm:text-3xl">
+              {stat.value}
+            </p>
+            <p className="mt-1 text-xs font-medium text-stone-600">{stat.label}</p>
           </div>
         ))}
       </section>
 
-      <section className="tg-card flex flex-col items-start justify-between gap-4 p-6 sm:flex-row sm:items-center">
+      {/* Capabilities grid */}
+      <section aria-labelledby="capabilities-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 id="capabilities-heading" className="text-xl font-extrabold tracking-tight text-ink">
+              Built for safe, effortless food ordering
+            </h2>
+            <p className="mt-0.5 text-sm text-stone-600">
+              Every recommendation and action runs through real PostgreSQL data and deterministic server rules.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {CAPABILITIES.map((item) => (
+            <div key={item.title} className="tg-card flex flex-col gap-3 p-5 transition-shadow hover:shadow-elevated">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 border border-brand-100">
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
+                </svg>
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-ink">{item.title}</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-stone-600">{item.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* CTA Banner */}
+      <section className="tg-card flex flex-col items-start justify-between gap-4 border-brand-200 bg-white p-6 sm:flex-row sm:items-center sm:p-7">
         <div>
-          <h2 className="text-base font-bold text-ink">Ready to set your dietary profile?</h2>
-          <p className="mt-0.5 text-sm text-stone-600">
-            Create an isolated account or sign in to browse restaurants in Bengaluru, Mumbai, Delhi,
-            Hyderabad, Chennai, or Pune.
+          <h2 className="text-base font-extrabold text-ink">Set your dietary profile in seconds</h2>
+          <p className="mt-1 text-sm text-stone-600">
+            Browse real open restaurants across Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune.
           </p>
         </div>
-        <div className="flex shrink-0 gap-2.5">
+        <div className="flex shrink-0 flex-wrap gap-2.5">
           <Link href="/login" className="tg-btn-secondary">
             Sign in
           </Link>

@@ -11,7 +11,10 @@ import {
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { VOICE_LANGUAGE_OPTIONS, type VoiceLanguage } from '@/hooks/useVoice';
 import { ApiClientError, apiClient } from '@/lib/api';
+
+const VOICE_PREFS_KEY = 'twiggy_genie_voice_prefs_v1';
 
 const DIET_LABELS: Record<Diet, string> = {
   veg: 'Vegetarian',
@@ -41,6 +44,38 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [voiceLang, setVoiceLang] = useState<VoiceLanguage>('en-IN');
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [voiceSaved, setVoiceSaved] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(VOICE_PREFS_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { language?: VoiceLanguage; autoSpeak?: boolean };
+      if (parsed.language === 'en-IN' || parsed.language === 'hi-IN' || parsed.language === 'te-IN') {
+        setVoiceLang(parsed.language);
+      }
+      setAutoSpeak(Boolean(parsed.autoSpeak));
+    } catch {
+      // Ignore unavailable storage.
+    }
+  }, []);
+
+  const persistVoicePrefs = (nextLang: VoiceLanguage, nextAutoSpeak: boolean) => {
+    setVoiceLang(nextLang);
+    setAutoSpeak(nextAutoSpeak);
+    try {
+      window.localStorage.setItem(
+        VOICE_PREFS_KEY,
+        JSON.stringify({ language: nextLang, autoSpeak: nextAutoSpeak }),
+      );
+      setVoiceSaved(true);
+      setTimeout(() => setVoiceSaved(false), 2000);
+    } catch {
+      // Ignore unavailable storage.
+    }
+  };
 
   useEffect(() => {
     if (!user?.profile) return;
@@ -321,13 +356,64 @@ export default function ProfilePage() {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="tg-btn-primary px-5 py-2.5"
             >
               {saving ? 'Saving…' : 'Save changes'}
             </button>
           </div>
         </form>
       </div>
+
+      {/* Voice Preferences (local browser storage, ₹0) */}
+      <section className="tg-card p-6 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-4">
+          <div>
+            <h2 className="text-base font-extrabold text-ink">Voice Assistant Preferences</h2>
+            <p className="mt-0.5 text-xs text-stone-500">
+              Saved locally in your browser for Genie&apos;s built-in speech input and playback.
+            </p>
+          </div>
+          {voiceSaved && (
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-ok">
+              Saved
+            </span>
+          )}
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="voice-lang-pref" className="block text-sm font-medium text-stone-700">
+              Preferred voice language
+            </label>
+            <select
+              id="voice-lang-pref"
+              value={voiceLang}
+              onChange={(e) => persistVoicePrefs(e.target.value as VoiceLanguage, autoSpeak)}
+              className="tg-input mt-1.5"
+            >
+              {VOICE_LANGUAGE_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.code === 'en-IN'
+                    ? 'English (India) — en-IN'
+                    : opt.code === 'hi-IN'
+                      ? 'Hindi / Hinglish — hi-IN'
+                      : 'Telugu — te-IN'}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-stone-200 bg-canvas px-4 py-3 text-sm text-ink self-end">
+            <input
+              type="checkbox"
+              checked={autoSpeak}
+              onChange={(e) => persistVoicePrefs(voiceLang, e.target.checked)}
+              className="h-4 w-4 rounded border-stone-300 text-brand-600"
+            />
+            <span>Auto-speak assistant replies</span>
+          </label>
+        </div>
+      </section>
     </div>
   );
 }

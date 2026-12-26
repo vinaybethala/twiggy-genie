@@ -9,11 +9,24 @@ import {
 } from '@twiggy/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { CuisineIcon, DietDot } from '@/components/FoodBadges';
+import { CuisineArtwork, CuisineIcon, DietDot } from '@/components/FoodBadges';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiClientError, apiClient } from '@/lib/api';
 
 const PAGE_SIZE = 12;
+
+// Verified cuisines from data/restaurants.json
+const CUISINE_CHIPS = [
+  'All',
+  'South Indian',
+  'North Indian',
+  'Biryani',
+  'Chinese',
+  'Street Food',
+  'Healthy',
+  'Desserts',
+  'Seafood',
+] as const;
 
 export default function RestaurantsPage() {
   const { user, loading: authLoading } = useAuth();
@@ -36,13 +49,14 @@ export default function RestaurantsPage() {
   const [addingDishId, setAddingDishId] = useState<string | null>(null);
 
   const runSearch = useCallback(
-    async (pageOffset: number) => {
+    async (pageOffset: number, overrideCuisine?: string) => {
       setLoading(true);
       setError(null);
+      const activeCuisine = overrideCuisine !== undefined ? overrideCuisine : cuisine;
       try {
         const data = await apiClient.searchRestaurants({
           q: query.trim() || undefined,
-          cuisine: cuisine.trim() || undefined,
+          cuisine: activeCuisine.trim() || undefined,
           diet: (dietFilter as Diet) || undefined,
           jainOnly: jainOnly || undefined,
           maxPriceRupees: maxPrice ? Number(maxPrice) : undefined,
@@ -73,6 +87,12 @@ export default function RestaurantsPage() {
   const handleSearchSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     void runSearch(0);
+  };
+
+  const handleChipClick = (chip: string) => {
+    const next = chip === 'All' ? '' : chip;
+    setCuisine(next);
+    void runSearch(0, next);
   };
 
   const openMenu = async (restaurantId: string) => {
@@ -106,7 +126,16 @@ export default function RestaurantsPage() {
   };
 
   if (authLoading) {
-    return <p className="py-10 text-center text-sm text-stone-600">Loading restaurants…</p>;
+    return (
+      <div className="space-y-4 py-4">
+        <div className="h-8 w-48 animate-pulse rounded-lg bg-brand-100" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="tg-card h-64 animate-pulse bg-white" />
+          ))}
+        </div>
+      </div>
+    );
   }
 
   if (!user) {
@@ -134,12 +163,12 @@ export default function RestaurantsPage() {
   const pageEnd = Math.min(total, offset + results.length);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Restaurants</h1>
-          <p className="text-sm text-stone-600">
-            Open restaurants in <strong>{user.profile?.city}</strong> filtered for{' '}
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">Explore restaurants</h1>
+          <p className="mt-0.5 text-sm text-stone-600">
+            Open restaurants in <strong>{user.profile?.city}</strong> matching{' '}
             <strong>{user.profile?.diet}</strong>
             {user.profile?.allergens.length
               ? ` · excluding listed ${user.profile.allergens.join(', ')}`
@@ -157,21 +186,35 @@ export default function RestaurantsPage() {
         </div>
       </div>
 
-      <form onSubmit={handleSearchSubmit} className="tg-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-6">
+      {/* Cuisine category chips */}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by cuisine">
+        {CUISINE_CHIPS.map((chip) => {
+          const active = (chip === 'All' && !cuisine) || cuisine === chip;
+          return (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => handleChipClick(chip)}
+              aria-pressed={active}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'border border-stone-200 bg-white text-stone-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700'
+              }`}
+            >
+              {chip}
+            </button>
+          );
+        })}
+      </div>
+
+      <form onSubmit={handleSearchSubmit} className="tg-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Dish or restaurant"
+          placeholder="Search dish or restaurant…"
           aria-label="Search dish or restaurant"
-          className="tg-input py-2"
-        />
-        <input
-          type="text"
-          value={cuisine}
-          onChange={(e) => setCuisine(e.target.value)}
-          placeholder="Cuisine (e.g. Biryani)"
-          aria-label="Cuisine filter"
           className="tg-input py-2"
         />
         <select
@@ -203,7 +246,7 @@ export default function RestaurantsPage() {
           step={0.1}
           value={minRating}
           onChange={(e) => setMinRating(e.target.value)}
-          placeholder="Min rating"
+          placeholder="Min rating (e.g. 4.0)"
           aria-label="Minimum rating"
           className="tg-input py-2"
         />
@@ -216,7 +259,7 @@ export default function RestaurantsPage() {
           aria-label="Max ETA in minutes"
           className="tg-input py-2"
         />
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-5">
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-stone-700">
             <input
               type="checkbox"
@@ -239,56 +282,67 @@ export default function RestaurantsPage() {
       )}
 
       {feedback && (
-        <div role="status" className="rounded-xl border border-ok/30 bg-emerald-50 px-4 py-3 text-sm text-ok font-medium">
+        <div role="status" className="rounded-xl border border-ok/30 bg-emerald-50 px-4 py-3 text-sm font-medium text-ok">
           {feedback}
         </div>
       )}
 
       {selectedMenu && (
-        <section className="tg-card border-brand-200 p-6">
+        <section className="tg-card border-brand-200 p-6 shadow-elevated">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-4">
             <div className="flex items-start gap-3">
-              <CuisineIcon cuisine={selectedMenu.restaurant.cuisine} />
+              <CuisineIcon cuisine={selectedMenu.restaurant.cuisine} size={48} />
               <div>
-                <h2 className="text-lg font-bold text-ink">
-                  {selectedMenu.restaurant.name}{' '}
-                  <span className="text-xs font-normal text-stone-500">({selectedMenu.restaurant.id})</span>
-                </h2>
+                <h2 className="text-lg font-extrabold text-ink">{selectedMenu.restaurant.name}</h2>
                 <p className="text-xs text-stone-600">
                   {selectedMenu.restaurant.cuisine} · {selectedMenu.restaurant.rating.toFixed(1)}★ ·{' '}
                   {selectedMenu.restaurant.distanceKm} km · Travel ~
                   {selectedMenu.restaurant.estimatedTravelMinutes} min (simulated) ·{' '}
-                  <span className={selectedMenu.restaurant.isOpen ? 'text-ok font-semibold' : 'text-danger font-semibold'}>
-                    {selectedMenu.restaurant.isOpen ? 'Open' : 'Closed'}
+                  <span
+                    className={
+                      selectedMenu.restaurant.isOpen
+                        ? 'font-semibold text-ok'
+                        : 'font-semibold text-danger'
+                    }
+                  >
+                    {selectedMenu.restaurant.isOpen ? 'Open now' : 'Closed'}
                   </span>
                 </p>
+                <details className="mt-1 text-[10px] text-stone-500">
+                  <summary className="cursor-pointer hover:text-stone-700">Developer details</summary>
+                  <span className="font-mono">Restaurant ID: {selectedMenu.restaurant.id}</span>
+                </details>
               </div>
             </div>
-            <button type="button" onClick={() => setSelectedMenu(null)} className="tg-btn-secondary py-1.5 px-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setSelectedMenu(null)}
+              className="tg-btn-secondary py-1.5 px-3 text-xs"
+            >
               Close menu
             </button>
           </div>
           <p className="mt-3 text-[11px] text-stone-500">
-            Recommendations match the catalogue&apos;s listed allergen information; no food is guaranteed allergen-free.
+            Dishes shown match your listed dietary restrictions; no food is medically guaranteed allergen-free.
           </p>
           <div className="mt-2 divide-y divide-stone-100">
             {selectedMenu.dishes.length === 0 ? (
-              <p className="py-5 text-sm text-stone-500">No safe dishes match your profile here.</p>
+              <p className="py-5 text-sm text-stone-500">No compatible dishes match your profile here.</p>
             ) : (
               selectedMenu.dishes.map((dish) => (
                 <div key={dish.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <DietDot vegType={dish.vegType} jainFriendly={dish.jainFriendly} />
-                      <p className="text-sm font-semibold text-ink">
-                        {dish.name}{' '}
-                        <span className="text-xs font-normal text-stone-400">({dish.id})</span>
+                  <div className="flex items-start gap-3">
+                    <CuisineIcon cuisine={selectedMenu.restaurant.cuisine} size={40} />
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <DietDot vegType={dish.vegType} jainFriendly={dish.jainFriendly} />
+                        <p className="text-sm font-semibold text-ink">{dish.name}</p>
+                      </div>
+                      <p className="text-xs text-stone-600">
+                        Spice {dish.spiceLevel}/5 · {dish.rating.toFixed(1)}★ · ~{dish.etaMinutes} min ETA
+                        {dish.allergens.length ? ` · Listed: ${dish.allergens.join(', ')}` : ''}
                       </p>
                     </div>
-                    <p className="text-xs text-stone-600">
-                      Spice {dish.spiceLevel}/5 · {dish.rating.toFixed(1)}★ · ~{dish.etaMinutes} min ETA (simulated)
-                      {dish.allergens.length ? ` · Listed allergens: ${dish.allergens.join(', ')}` : ''}
-                    </p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-bold text-ink">₹{dish.priceRupees.toFixed(0)}</span>
@@ -338,47 +392,56 @@ export default function RestaurantsPage() {
         )}
       </div>
 
-      {!loading && results.length === 0 ? (
+      {loading ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="tg-card h-64 animate-pulse bg-white" />
+          ))}
+        </div>
+      ) : results.length === 0 ? (
         <div className="tg-card p-10 text-center text-sm text-stone-600">
-          No open restaurants match these filters under your dietary profile. Try relaxing price, rating, or ETA filters.
+          No open restaurants match these filters under your dietary profile. Try relaxing price,
+          rating, or ETA filters.
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {results.map((r) => (
-            <div key={r.id} className="tg-card flex flex-col justify-between p-5">
+            <article
+              key={r.id}
+              className="tg-card flex flex-col justify-between overflow-hidden transition-shadow hover:shadow-elevated"
+            >
               <div>
-                <div className="flex items-start gap-3">
-                  <CuisineIcon cuisine={r.cuisine} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="truncate text-sm font-bold text-ink">{r.name}</h3>
-                      <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-ok">
-                        {r.rating.toFixed(1)}★
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-stone-500">
-                      {r.id} · {r.cuisine} · {r.distanceKm} km · ~{r.minEtaMinutes} min
+                <CuisineArtwork cuisine={r.cuisine} rating={r.rating} etaMinutes={r.minEtaMinutes} />
+                <div className="p-4">
+                  <div className="min-w-0">
+                    <h3 className="line-clamp-1 text-base font-bold text-ink">{r.name}</h3>
+                    <p className="mt-0.5 text-xs text-stone-500">
+                      {r.cuisine} · {r.distanceKm} km · ~{r.minEtaMinutes} min ETA
                     </p>
                   </div>
+                  <ul className="mt-3 space-y-1.5 border-t border-stone-100 pt-2.5 text-xs text-stone-700">
+                    {r.matchingDishes.slice(0, 3).map((d) => (
+                      <li key={d.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">{d.name}</span>
+                        <span className="shrink-0 font-semibold text-ink">
+                          ₹{d.priceRupees.toFixed(0)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <ul className="mt-3.5 space-y-1.5 border-t border-stone-100 pt-3 text-xs text-stone-700">
-                  {r.matchingDishes.slice(0, 3).map((d) => (
-                    <li key={d.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate">{d.name}</span>
-                      <span className="shrink-0 font-semibold text-ink">₹{d.priceRupees.toFixed(0)}</span>
-                    </li>
-                  ))}
-                </ul>
               </div>
-              <button
-                type="button"
-                disabled={menuLoading}
-                onClick={() => void openMenu(r.id)}
-                className="tg-btn-secondary mt-4 w-full py-2 text-xs"
-              >
-                View safe menu ({r.matchingDishCount})
-              </button>
-            </div>
+              <div className="px-4 pb-4">
+                <button
+                  type="button"
+                  disabled={menuLoading}
+                  onClick={() => void openMenu(r.id)}
+                  className="tg-btn-primary w-full py-2 text-xs"
+                >
+                  View Menu ({r.matchingDishCount} compatible)
+                </button>
+              </div>
+            </article>
           ))}
         </div>
       )}

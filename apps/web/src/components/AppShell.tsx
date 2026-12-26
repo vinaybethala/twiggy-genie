@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { BrandMark } from '@/components/BrandMark';
 import { Navbar } from '@/components/Navbar';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -25,10 +27,74 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       {!isGenieWorkspace && (
-        <footer className="border-t border-stone-200/80 bg-white">
-          <div className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-4 text-xs text-stone-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <span className="font-medium text-stone-700">Twiggy Genie · India AI Open 2026</span>
-            <span>Simulated orders &amp; delivery ETAs only · No real payments occur</span>
+        <footer className="mt-8 border-t border-brand-200/70 bg-white">
+          <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 text-xs text-stone-600 sm:grid-cols-3 sm:px-6">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-ink">
+                <BrandMark size={28} />
+                <span className="text-sm font-extrabold tracking-tight">Twiggy Genie</span>
+              </div>
+              <p className="leading-relaxed text-stone-500">
+                AI-first food ordering built for India AI Open 2026 on the Model Context Protocol
+                (MCP) with deterministic safety guardrails.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="font-semibold text-ink">Platform</p>
+              <ul className="space-y-1.5">
+                <li>
+                  <Link href="/genie" className="hover:text-brand-600">
+                    Genie Assistant
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/restaurants" className="hover:text-brand-600">
+                    Explore Restaurants
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/orders" className="hover:text-brand-600">
+                    Orders &amp; Live Tracking
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/profile" className="hover:text-brand-600">
+                    Dietary &amp; Voice Preferences
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <p className="font-semibold text-ink">Architecture &amp; Disclosure</p>
+              <ul className="space-y-1.5">
+                <li>
+                  <a
+                    href="https://github.com/vinaybethala/twiggy-genie"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-brand-600"
+                  >
+                    GitHub Repository ↗
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/vinaybethala/twiggy-genie/blob/main/ARCHITECTURE.md"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-brand-600"
+                  >
+                    MCP &amp; Safety Architecture ↗
+                  </a>
+                </li>
+                <li className="pt-1 text-[11px] leading-relaxed text-stone-500">
+                  Simulated orders, payments, and delivery ETAs only. No real charges or deliveries
+                  occur.
+                </li>
+              </ul>
+            </div>
           </div>
         </footer>
       )}

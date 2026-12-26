@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { BrandMark } from '@/components/BrandMark';
 import { useAuth } from '@/hooks/useAuth';
 
 export function Navbar() {
@@ -61,14 +62,9 @@ export function Navbar() {
         className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <Link href={user ? '/genie' : '/'} className="flex items-center gap-2 text-ink shrink-0">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-brand-600 text-xs font-bold text-white shadow-sm"
-            >
-              TG
-            </span>
-            <span className="text-base font-bold tracking-tight">Twiggy Genie</span>
+          <Link href={user ? '/genie' : '/'} className="flex items-center gap-2.5 text-ink shrink-0">
+            <BrandMark size={34} />
+            <span className="text-base font-extrabold tracking-tight">Twiggy Genie</span>
           </Link>
 
           {!loading && user?.profile?.city && (

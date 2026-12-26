@@ -3,9 +3,14 @@
 import type { CartDto, OrderDto, OrderPreviewDto } from '@twiggy/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { LiveOrderTracker } from '@/components/OrderTracker';
+import { CuisineIcon } from '@/components/FoodBadges';
+import { formatReadableOrderStatus, LiveOrderTracker } from '@/components/OrderTracker';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiClientError, apiClient } from '@/lib/api';
+
+function shortOrderRef(id: string): string {
+  return `#${id.slice(-6).toUpperCase()}`;
+}
 
 export default function OrdersPage() {
   const { user, loading: authLoading } = useAuth();
@@ -100,7 +105,7 @@ export default function OrdersPage() {
     try {
       await apiClient.confirmHighValueOrder(preview.confirmationId);
       setHighValueConfirmed(true);
-      setNotice('Additional high-value confirmation recorded. You may now place the order.');
+      setNotice('Additional high-value confirmation recorded. You may now confirm your order.');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to confirm high-value order.');
     } finally {
@@ -116,7 +121,7 @@ export default function OrdersPage() {
       const { order } = await apiClient.placeOrder(preview.confirmationId, parsedBudget);
       setPreview(null);
       setHighValueConfirmed(false);
-      setNotice(`Simulated order ${order.id} placed (status: ${order.status}).`);
+      setNotice(`Simulated order ${shortOrderRef(order.id)} placed.`);
       await refreshAll();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to place order.');
@@ -131,10 +136,14 @@ export default function OrdersPage() {
     setNotice(null);
     try {
       const { order } = await apiClient.cancelOrder(orderId);
-      setNotice(`Order ${order.id} is now ${order.status}.`);
+      setNotice(`Order ${shortOrderRef(order.id)} has been cancelled.`);
       await refreshAll();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to cancel order.');
+      setError(
+        err instanceof ApiClientError
+          ? `Cancellation failed: ${err.message}`
+          : 'Cancellation failed. The order was not cancelled.',
+      );
     } finally {
       setBusy(false);
     }
@@ -161,17 +170,25 @@ export default function OrdersPage() {
     );
   }
 
+  const budgetUsedPct = cart
+    ? Math.min(100, Math.round((cart.totalRupees / Math.max(1, cart.budgetRupees)) * 100))
+    : 0;
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Orders &amp; Cart</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">Orders &amp; Cart</h1>
           <p className="text-sm text-stone-600">
-            Live status tracking streams over authenticated SSE with automatic polling fallback.
+            Simulated lifecycle updates stream live over authenticated SSE with polling fallback.
           </p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={() => void refreshAll()} className="tg-btn-secondary py-2 text-xs">
+          <button
+            type="button"
+            onClick={() => void refreshAll()}
+            className="tg-btn-secondary py-2 text-xs"
+          >
             Refresh
           </button>
           <Link href="/restaurants" className="tg-btn-primary py-2 text-xs">
@@ -195,11 +212,12 @@ export default function OrdersPage() {
       <section className="tg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
           <div>
-            <h2 className="text-lg font-bold text-ink">Your Cart</h2>
+            <h2 className="text-lg font-extrabold text-ink">Your Cart</h2>
             {cart && (
               <p className="text-xs text-stone-500">
-                {cart.restaurant ? `${cart.restaurant.name} (${cart.restaurant.id})` : 'Empty'} ·
-                v{cart.version} · Authorized cap ₹{cart.budgetRupees.toFixed(0)}
+                {cart.restaurant ? cart.restaurant.name : 'No items yet'} · Effective budget cap ₹
+                {cart.budgetRupees.toFixed(0)}
+                {user.profile?.address ? ` · Deliver to ${user.profile.address}` : ''}
               </p>
             )}
           </div>
@@ -215,7 +233,12 @@ export default function OrdersPage() {
               className="tg-input w-36 py-1.5 text-xs"
             />
             {cart && cart.items.length > 0 && (
-              <button type="button" disabled={busy} onClick={() => void handleClearCart()} className="tg-btn-secondary py-1.5 px-3 text-xs">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleClearCart()}
+                className="tg-btn-secondary py-1.5 px-3 text-xs"
+              >
                 Clear
               </button>
             )}
@@ -223,19 +246,22 @@ export default function OrdersPage() {
         </div>
 
         {!cart || cart.items.length === 0 ? (
-          <p className="py-6 text-sm text-stone-500">Your cart is empty.</p>
+          <p className="py-6 text-sm text-stone-500">
+            Your cart is empty. Ask Genie or browse restaurants to add dishes.
+          </p>
         ) : (
           <div className="mt-4 space-y-4">
             <div className="divide-y divide-stone-100">
               {cart.items.map((item) => (
                 <div key={item.dishId} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-ink">
-                      {item.name} <span className="text-xs font-normal text-stone-400">({item.dishId})</span>
-                    </p>
-                    <p className="text-xs text-stone-600">
-                      ₹{item.unitPriceRupees.toFixed(0)} each · {item.vegType}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    <CuisineIcon cuisine={cart.restaurant?.cuisine ?? ''} size={40} />
+                    <div>
+                      <p className="text-sm font-semibold text-ink">{item.name}</p>
+                      <p className="text-xs text-stone-600">
+                        ₹{item.unitPriceRupees.toFixed(0)} each · {item.jainFriendly ? 'Jain' : item.vegType}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -265,6 +291,23 @@ export default function OrdersPage() {
               ))}
             </div>
 
+            <div className="space-y-1.5 border-t border-stone-100 pt-3">
+              <div className="flex justify-between text-xs text-stone-600">
+                <span>Budget used</span>
+                <span>
+                  ₹{cart.totalRupees.toFixed(0)} / ₹{cart.budgetRupees.toFixed(0)}
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    budgetUsedPct > 90 ? 'bg-amber-500' : 'bg-ok'
+                  }`}
+                  style={{ width: `${budgetUsedPct}%` }}
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4 text-sm">
               <div className="space-y-0.5 text-stone-600">
                 <p>
@@ -273,25 +316,37 @@ export default function OrdersPage() {
                 </p>
                 {cart.eta && (
                   <p className="text-xs">
-                    Simulated ETA: <strong>{cart.eta.totalMinutes} min</strong> ({cart.eta.prepMinutes} prep + {cart.eta.travelMinutes} travel, {cart.eta.distanceKm} km)
+                    Simulated ETA: <strong>~{cart.eta.totalMinutes} min</strong> ({cart.eta.prepMinutes}{' '}
+                    prep + {cart.eta.travelMinutes} travel, {cart.eta.distanceKm} km)
                   </p>
                 )}
               </div>
               <button type="button" disabled={busy} onClick={() => void handlePreview()} className="tg-btn-primary">
-                Preview Order (₹{cart.totalRupees.toFixed(0)})
+                Review Order (₹{cart.totalRupees.toFixed(0)})
               </button>
             </div>
           </div>
         )}
 
         {preview && (
-          <div className="mt-6 rounded-2xl border border-brand-300 bg-brand-50/70 p-5 space-y-3">
-            <h3 className="text-sm font-bold text-ink">Order Preview Ready (Simulated)</h3>
+          <div className="mt-6 space-y-3 rounded-2xl border border-brand-300 bg-brand-50/70 p-5">
+            <h3 className="text-sm font-bold text-ink">Review &amp; Confirm Simulated Order</h3>
             <p className="text-xs text-stone-700">
-              Total: <strong>₹{preview.totalRupees.toFixed(2)}</strong> · ETA:{' '}
+              <strong>{preview.restaurant.name}</strong> · Total:{' '}
+              <strong>₹{preview.totalRupees.toFixed(2)}</strong> · Simulated ETA:{' '}
               <strong>{preview.eta.totalMinutes} min</strong> · Expires:{' '}
               {new Date(preview.expiresAt).toLocaleTimeString()}
             </p>
+            {user.profile?.address && (
+              <p className="text-xs text-stone-600">Delivery address: {user.profile.address}</p>
+            )}
+            <ul className="space-y-0.5 text-xs text-stone-700">
+              {preview.items.map((item) => (
+                <li key={item.dishId}>
+                  {item.quantity}× {item.name} — ₹{item.lineTotalRupees.toFixed(0)}
+                </li>
+              ))}
+            </ul>
             {preview.requiresHighValueReconfirm && !highValueConfirmed && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
                 <p className="font-bold">Additional confirmation required (&gt; ₹2,000)</p>
@@ -313,7 +368,7 @@ export default function OrdersPage() {
                 onClick={() => void handlePlaceOrder()}
                 className="rounded-xl bg-ok px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                Place Order
+                Confirm &amp; Place Order
               </button>
               <button
                 type="button"
@@ -331,35 +386,56 @@ export default function OrdersPage() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-bold text-ink">Order History &amp; Live Tracking</h2>
+        <h2 className="text-lg font-extrabold text-ink">Order History &amp; Live Tracking</h2>
         {orders.length === 0 ? (
-          <div className="tg-card p-6 text-sm text-stone-500">No orders placed yet.</div>
+          <div className="tg-card p-6 text-sm text-stone-500">No simulated orders placed yet.</div>
         ) : (
           orders.map((order) => (
-            <div key={order.id} className="tg-card p-5 space-y-4">
+            <article key={order.id} className="tg-card space-y-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="text-sm font-bold text-ink">
-                    {order.restaurant.name}{' '}
-                    <span className="text-xs font-normal text-stone-400">({order.id})</span>
-                  </p>
-                  <p className="text-xs text-stone-600">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-bold text-ink">{order.restaurant.name}</p>
+                    <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-700">
+                      {shortOrderRef(order.id)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-stone-600">
                     ₹{order.totalRupees.toFixed(2)} · {new Date(order.placedAt).toLocaleString()}
                   </p>
+                  <details className="mt-0.5 text-[10px] text-stone-500">
+                    <summary className="cursor-pointer hover:text-stone-700">Order details</summary>
+                    <span className="font-mono">Full ID: {order.id}</span>
+                  </details>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-ink">
-                    {order.status}
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                      order.status === 'DELIVERED'
+                        ? 'bg-emerald-50 text-ok'
+                        : order.status === 'CANCELLED'
+                          ? 'bg-red-50 text-danger'
+                          : 'bg-brand-50 text-brand-700'
+                    }`}
+                  >
+                    {formatReadableOrderStatus(order.status)}
                   </span>
-                  {order.canCancel && (
+                  {order.canCancel ? (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleCancelOrder(order.id)}
                       className="rounded-lg border border-danger/40 px-3 py-1 text-xs font-semibold text-danger hover:bg-red-50 disabled:opacity-50"
                     >
-                      Cancel
+                      Cancel order
                     </button>
+                  ) : (
+                    order.status !== 'CANCELLED' &&
+                    order.status !== 'DELIVERED' && (
+                      <span className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-stone-500">
+                        Cancellation unavailable
+                      </span>
+                    )
                   )}
                 </div>
               </div>
@@ -373,7 +449,7 @@ export default function OrdersPage() {
               </ul>
 
               <LiveOrderTracker initialOrder={order} onOrderUpdated={handleOrderUpdated} />
-            </div>
+            </article>
           ))
         )}
       </section>

@@ -14,18 +14,21 @@ import type {
 } from '@twiggy/shared';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BrandMark } from '@/components/BrandMark';
 import { CuisineIcon, DietDot } from '@/components/FoodBadges';
-import { LiveOrderTracker } from '@/components/OrderTracker';
+import { formatReadableOrderStatus, LiveOrderTracker } from '@/components/OrderTracker';
 import { SafeMarkdown } from '@/components/SafeMarkdown';
 import { useAuth } from '@/hooks/useAuth';
 import { useVoice, VOICE_LANGUAGE_OPTIONS, type VoiceLanguage } from '@/hooks/useVoice';
 import { ApiClientError, apiClient, streamAgentRequest } from '@/lib/api';
 
 const STARTER_PROMPTS = [
-  'Find something spicy under ₹300 that arrives quickly',
-  'Mujhe 300 rupaye ke andar spicy veg khana chahiye',
-  'Show me Jain-friendly options near me',
-  'Check my current cart and total',
+  'Spicy vegetarian food under ₹300',
+  'High-protein lunch',
+  'Jain-friendly dinner',
+  'Something quick with no peanuts',
+  'Show my usual order',
+  'Find affordable evening snacks',
 ];
 
 const STATE_LABELS: Readonly<Record<ConfirmationState, string>> = {
@@ -116,7 +119,7 @@ function getRecommendationStatus(params: {
   if (projectedTotal > effectiveBudgetRupees) {
     return { compatible: false, label: `Over ₹${effectiveBudgetRupees} budget` };
   }
-  return { compatible: true, label: 'Compatible' };
+  return { compatible: true, label: 'Matches your listed restrictions' };
 }
 
 function RecommendationGrid({
@@ -814,9 +817,12 @@ export default function GeniePage() {
           <ul className="divide-y divide-stone-100 text-xs">
             {cart.items.map((item) => (
               <li key={item.dishId} className="flex items-center justify-between gap-2 py-2">
-                <div className="min-w-0">
-                  <p className="line-clamp-2 font-medium leading-snug text-ink">{item.name}</p>
-                  <p className="text-[11px] text-stone-500">₹{item.unitPriceRupees.toFixed(0)} each</p>
+                <div className="flex min-w-0 items-center gap-2">
+                  <CuisineIcon cuisine={cart.restaurant?.cuisine ?? ''} size={32} />
+                  <div className="min-w-0">
+                    <p className="line-clamp-2 font-medium leading-snug text-ink">{item.name}</p>
+                    <p className="text-[11px] text-stone-500">₹{item.unitPriceRupees.toFixed(0)} each</p>
+                  </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -860,6 +866,11 @@ export default function GeniePage() {
                 {cart.eta.travelMinutes} travel)
               </p>
             )}
+            {user.profile?.address && (
+              <p className="truncate text-[11px] text-stone-500" title={user.profile.address}>
+                Deliver to: {user.profile.address}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1">
@@ -897,7 +908,7 @@ export default function GeniePage() {
                 onClick={() => void handleDeterministicPreview()}
                 className="tg-btn-primary w-full shrink-0 py-2 text-xs"
               >
-                {previewBusy ? 'Preparing preview…' : 'Preview order'}
+                {previewBusy ? 'Preparing preview…' : 'Review Order'}
               </button>
             )}
         </div>
@@ -907,8 +918,8 @@ export default function GeniePage() {
         <div className="shrink-0 border-t border-stone-200 pt-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <h3 className="text-xs font-bold text-ink">Latest Order</h3>
-            <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-ink">
-              {lastOrder.status.replaceAll('_', ' ')}
+            <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+              {formatReadableOrderStatus(lastOrder.status)}
             </span>
           </div>
           <LiveOrderTracker initialOrder={lastOrder} onOrderUpdated={setLastOrder} />
@@ -1080,9 +1091,7 @@ export default function GeniePage() {
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
             {messages.length === 0 && !streaming && (
               <div className="flex flex-col items-center justify-center space-y-3.5 py-4 text-center">
-                <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-brand-100 bg-brand-50 text-sm font-bold text-brand-600">
-                  TG
-                </div>
+                <BrandMark size={44} />
                 <div className="max-w-md">
                   <h2 className="text-base font-bold text-ink">What are you craving today?</h2>
                   <p className="mt-1 text-xs leading-relaxed text-stone-500">
@@ -1189,17 +1198,40 @@ export default function GeniePage() {
                   </div>
                 )}
                 <div
-                  className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm ${
-                    msg.role === 'user'
-                      ? 'bg-brand-600 text-white whitespace-pre-wrap leading-relaxed'
-                      : 'border border-stone-200/80 bg-canvas text-ink'
+                  className={`flex max-w-[92%] items-start gap-2 ${
+                    msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'
                   }`}
                 >
-                  {msg.role === 'assistant' ? (
-                    <SafeMarkdown content={msg.content} />
-                  ) : (
-                    msg.content
+                  {msg.role === 'assistant' && (
+                    <div className="mt-0.5 shrink-0">
+                      <BrandMark size={24} />
+                    </div>
                   )}
+                  <div className="min-w-0">
+                    <div
+                      className={`rounded-2xl px-3.5 py-2.5 text-sm ${
+                        msg.role === 'user'
+                          ? 'bg-brand-600 text-white whitespace-pre-wrap leading-relaxed rounded-tr-sm'
+                          : 'border border-stone-200/80 bg-white text-ink rounded-tl-sm shadow-sm'
+                      }`}
+                    >
+                      {msg.role === 'assistant' ? (
+                        <SafeMarkdown content={msg.content} />
+                      ) : (
+                        msg.content
+                      )}
+                    </div>
+                    <p
+                      className={`mt-0.5 text-[10px] text-stone-400 ${
+                        msg.role === 'user' ? 'text-right' : 'text-left'
+                      }`}
+                    >
+                      {new Date(msg.createdAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  </div>
                 </div>
 
                 {msg.role === 'assistant' && voice.synthesisSupported && msg.content.trim() && (
