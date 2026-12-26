@@ -227,12 +227,22 @@ twiggy-genie/
 
 ## 💻 Local Setup & Verification
 
+See [`.env.example`](.env.example) for every supported backend, frontend, and LLM environment variable (no real credentials committed).
+
+### Test Logins & Reviewer Access
+
+- **Web App (human reviewers):** No shared static demo password is hardcoded in the repository. Click **Get started** at [`/signup`](https://twiggy-genie-blue-eight.vercel.app/signup) to create a fresh isolated account in seconds (choose your own city, diet, listed allergens, and ₹ budget).
+- **Automated / MCP Evaluators:** Call `POST https://twiggy-genie-vdfp.onrender.com/api/eval/token` with `{ diet, allergens, city, budget }` to mint a fresh isolated user and Bearer JWT that works directly against `/mcp`.
+
+### Local Commands
+
 ```bash
 # 1. Install workspace dependencies
 npm install
 
-# 2. Configure apps/api/.env (DATABASE_URL, JWT_SECRET, GEMINI_API_KEY, etc.)
-#    and apps/web/.env.local (NEXT_PUBLIC_API_URL=http://localhost:4000)
+# 2. Copy env template & configure apps/api/.env + apps/web/.env.local
+cp .env.example apps/api/.env
+#    Set DATABASE_URL, JWT_SECRET (>=32 bytes), GEMINI_API_KEY, and NEXT_PUBLIC_API_URL=http://localhost:4000
 
 # 3. Validate dataset, generate Prisma client, migrate & seed
 npm run validate:dataset

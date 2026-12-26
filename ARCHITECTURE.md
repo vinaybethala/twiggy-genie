@@ -142,6 +142,38 @@ stateDiagram-v2
 - **Time-of-Day Suggestions:** `GET /api/restaurants/suggestions` maps the client's local hour/minute deterministically to Breakfast / Lunch / Evening Snacks / Dinner using only verified cuisines from `data/restaurants.json`, executing through `searchService.searchRestaurants` with zero LLM calls.
 - **Past-Order Preference Memory (G2):** `GET /api/orders/preferences` and the deterministic `'preference_memory'` route in `agent/service.ts` summarize the user's real non-cancelled order history (favourite restaurant, most-ordered dishes), **revalidating every dish** against current diet, allergens, budget, and `isOpen`, and never auto-placing previous orders.
 
+## Data Model (Prisma / PostgreSQL)
+
+All 11 models and 5 enums live in [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma). Monetary values are stored strictly as **integer paise** (`*Paise`) to eliminate floating-point rounding drift.
+
+| Model | Purpose | Key Integrity / Concurrency Design |
+| --- | --- | --- |
+| `User` | Authenticated account identity | Unique email, `bcryptjs` password hash, isolated eval users supported (`POST /api/eval/token`) |
+| `Profile` | Safety & delivery preferences | `diet` (`veg`/`jain`/`eggetarian`/`nonveg`), canonical `allergens[]`, `city`, optional `address`/coords, authorized `defaultBudgetPaise` |
+| `Restaurant` | Catalogue venue (`R001`–`R120`) | Preserves original IDs, coordinates, `isOpen`, `rating`; raw `description` omitted from AI/MCP selects |
+| `Dish` | Catalogue menu item (`D0001`–`D3000`) | Preserves original IDs, `vegType`, `jainFriendly`, `spiceLevel` (`0–5`), `allergens[]`, `pricePaise`, `prepMinutes` |
+| `Cart` | One active single-restaurant cart per user | Optimistic `version` lock (`updateMany` claim on every mutation & order placement) |
+| `CartItem` | Dish + quantity line items | Unique `(cartId, dishId)` composite key |
+| `Confirmation` | Server-side order preview token | SHA-256 `previewFingerprint`, bound `cartVersion` & `budgetPaise`, `expiresAt`, `consumedAt`, `highValueConfirmedAt` |
+| `Order` | Immutable placed/simulated order | Timestamp-driven lifecycle (`OrderStatus`), delivery address snapshot, monetary totals frozen at placement |
+| `OrderItem` | Immutable ordered line snapshots | Captures dish name, diet, allergens, and unit price at order time |
+| `Conversation` | Persistent Genie chat session | Tracks `confirmationState`, `stateVersion` lock, `pendingConfirmationEnc` (AES-256-GCM), `activeDiet`/`activeAllergens`/`activeBudgetPaise` |
+| `Message` | Ordered chat transcript (`MessageRole`) | Stores user/assistant turns and sanitized tool-trace metadata |
+
+**Enums:** `Diet`, `VegType`, `OrderStatus`, `MessageRole`, `ConfirmationState`.
+
+## Key Trade-Offs
+
+| Decision | Benefit | Trade-Off & Mitigation |
+| --- | --- | --- |
+| **Stateless Streamable HTTP `/mcp`** | Zero cross-user session leakage, restarts cleanly on ₹0 hosts with no Redis | Fresh `McpServer` + transport per `POST /mcp` (~small per-request overhead; schema discovery cached 5 min in Genie agent) |
+| **Deterministic guardrails in code (not prompts)** | `0` constraint violations & `0` unauthorized orders even under prompt injection | Slightly stricter UX when requests conflict with profile rules; mitigated with clear actionable error codes |
+| **Hide `place_order` from LLM** | Eliminates unilateral AI-placed orders structurally | Requires explicit click or exact confirmation phrase (`"haan confirm"`); safer for real commerce |
+| **Deterministic routes for unambiguous actions** | Order preview dropped from `6 calls / 13,375 tokens / 27.8s` to `1 call / 0 tokens / 1.7–2.9s` | Narrow regex matching intentionally favors recall of safety over aggressive routing — ambiguous inputs go to Gemini |
+| **Free-tier hosting (Render + Vercel + Neon)** | Strictly `₹0` spend, stays live through Jan 31 | Render free instance sleeps after inactivity (~50s cold start); documented transparently |
+| **Browser-native Web Speech API** | Zero speech API cost, audio never uploaded to servers | Recognition quality & availability vary by browser; editable transcript + full text fallback provided |
+| **No destructive DB tests against primary Neon** | Primary 120/3,000 catalogue stays safe | 8 destructive integration tests stay gated behind optional `TEST_DATABASE_URL` |
+
 ## Error Codes
 
 Structured codes shared via `@twiggy/shared`: `VALIDATION_ERROR`, `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `FORBIDDEN`, `NOT_FOUND`, `DIET_VIOLATION`, `ALLERGEN_VIOLATION`, `RESTAURANT_CLOSED`, `RESTAURANT_CONFLICT`, `BUDGET_EXCEEDED`, `BUDGET_INCREASE_FORBIDDEN`, `EMPTY_CART`, `INVALID_QUANTITY`, `CONFIRMATION_INVALID`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_CONSUMED`, `CONFIRMATION_MISMATCH`, `HIGH_VALUE_CONFIRMATION_REQUIRED`, `ORDER_NOT_CANCELLABLE`, `CONCURRENT_MODIFICATION`, `INTERNAL_ERROR`.
