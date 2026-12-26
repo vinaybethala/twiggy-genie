@@ -115,6 +115,14 @@ function buildPendingPreviewSummary(preview: Record<string, unknown>): PendingPr
     etaMinutes: Number(eta?.totalMinutes ?? 0),
     expiresAt: String(preview.expiresAt),
     requiresHighValueReconfirm: Boolean(preview.requiresHighValueReconfirm),
+    deliveryAddress:
+      typeof preview.deliveryAddress === 'string' || preview.deliveryAddress === null
+        ? (preview.deliveryAddress as string | null)
+        : undefined,
+    usesCityCenterFallback:
+      typeof preview.usesCityCenterFallback === 'boolean'
+        ? preview.usesCityCenterFallback
+        : undefined,
     dietSnapshot: preview.dietSnapshot as Diet,
     allergensSnapshot: (preview.allergensSnapshot as Allergen[]) ?? [],
   };

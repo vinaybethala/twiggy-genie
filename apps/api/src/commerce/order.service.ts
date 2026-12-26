@@ -375,6 +375,8 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
             budgetRupees: paiseToRupees(checked.activeBudgetPaise),
             requiresHighValueReconfirm: requiresHighValue,
             highValueConfirmed: true,
+            deliveryAddress: checked.profile.address,
+            usesCityCenterFallback: checked.userCoords.usesCityCenterFallback,
             dietSnapshot: checked.diet,
             allergensSnapshot: checked.allergens,
           };
@@ -419,6 +421,8 @@ export function createOrderService(prisma: PrismaClient, config: OrderServiceCon
         budgetRupees: paiseToRupees(checked.activeBudgetPaise),
         requiresHighValueReconfirm: requiresHighValue,
         highValueConfirmed: false,
+        deliveryAddress: checked.profile.address,
+        usesCityCenterFallback: checked.userCoords.usesCityCenterFallback,
         dietSnapshot: checked.diet,
         allergensSnapshot: checked.allergens,
       };

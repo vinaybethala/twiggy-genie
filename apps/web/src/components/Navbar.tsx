@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/BrandMark';
+import { LocationSelectorModal } from '@/components/LocationSelectorModal';
 import { useAuth } from '@/hooks/useAuth';
 
 export function Navbar() {
@@ -12,6 +13,7 @@ export function Navbar() {
   const { user, loading, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -68,10 +70,11 @@ export function Navbar() {
           </Link>
 
           {!loading && user?.profile?.city && (
-            <Link
-              href="/profile"
-              title="Change delivery city"
-              className="hidden items-center gap-1 rounded-full border border-stone-200 bg-canvas px-2.5 py-1 text-xs font-medium text-stone-700 transition-colors hover:border-brand-300 hover:bg-brand-50/60 md:inline-flex"
+            <button
+              type="button"
+              onClick={() => setLocationOpen(true)}
+              title={user.profile.address ?? 'Change simulated delivery location'}
+              className="hidden items-center gap-1 rounded-full border border-stone-200 bg-canvas px-2.5 py-1 text-xs font-medium text-stone-700 transition-colors hover:border-brand-300 hover:bg-brand-50/70 md:inline-flex"
             >
               <svg
                 className="h-3.5 w-3.5 text-brand-600"
@@ -89,7 +92,8 @@ export function Navbar() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
               <span>{user.profile.city}</span>
-            </Link>
+              <span className="text-[10px] text-stone-400" aria-hidden="true">▾</span>
+            </button>
           )}
         </div>
 
@@ -250,6 +254,16 @@ export function Navbar() {
                 </Link>
                 <button
                   type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setLocationOpen(true);
+                  }}
+                  className="rounded-lg px-3 py-1.5 text-left text-sm font-medium text-brand-700 hover:bg-brand-50"
+                >
+                  Change location ({user.profile?.city})
+                </button>
+                <button
+                  type="button"
                   onClick={handleSignOut}
                   className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-left text-sm font-medium text-danger"
                 >
@@ -276,6 +290,7 @@ export function Navbar() {
           </div>
         </div>
       )}
+      <LocationSelectorModal open={locationOpen} onClose={() => setLocationOpen(false)} />
     </header>
   );
 }

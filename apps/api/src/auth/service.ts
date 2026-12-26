@@ -215,6 +215,7 @@ export function createAuthService(env: AppEnv, prisma: PrismaClient) {
       }
 
       const nextCity = (input.city ?? existing.city) as SupportedCity;
+      const cityChanged = input.city !== undefined && nextCity !== existing.city;
       const explicitCoordsProvided =
         typeof input.lat === 'number' && typeof input.lng === 'number';
       const coordsCleared = input.lat === null && input.lng === null;
@@ -227,18 +228,48 @@ export function createAuthService(env: AppEnv, prisma: PrismaClient) {
         nextLat = input.lat!;
         nextLng = input.lng!;
         nextUsesFallback = false;
-      } else if (coordsCleared || (input.city !== undefined && existing.usesCityCenterFallback)) {
+      } else if (coordsCleared || cityChanged) {
+        // Never carry coordinates from a previous city onto a newly selected city.
         const fallback = CITY_CENTERS[nextCity];
         nextLat = fallback.lat;
         nextLng = fallback.lng;
         nextUsesFallback = true;
       }
 
+      const locationChanged =
+        cityChanged ||
+        (input.address !== undefined && input.address !== existing.address) ||
+        nextLat !== existing.lat ||
+        nextLng !== existing.lng;
+
       const updated = await prisma.$transaction(async (tx) => {
         if (input.name !== undefined) {
           await tx.user.update({
             where: { id: userId },
             data: { name: input.name },
+          });
+        }
+
+        // Invalidate pending conversation previews whenever delivery location changes
+        // so the UI cannot display a stale ETA or address.
+        if (locationChanged && tx.conversation?.updateMany) {
+          await tx.conversation.updateMany({
+            where: {
+              userId,
+              confirmationState: {
+                in: ['AWAITING_CONFIRMATION', 'AWAITING_HIGH_VALUE_CONFIRMATION'],
+              },
+            },
+            data: {
+              confirmationState: 'CART_READY',
+              pendingConfirmationEnc: null,
+              pendingCartVersion: null,
+              pendingAmountPaise: null,
+              pendingFingerprint: null,
+              pendingExpiresAt: null,
+              pendingRequiresHighValue: false,
+              stateVersion: { increment: 1 },
+            },
           });
         }
 

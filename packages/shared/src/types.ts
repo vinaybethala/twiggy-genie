@@ -189,6 +189,8 @@ export interface OrderPreviewDto {
   budgetRupees: number;
   requiresHighValueReconfirm: boolean;
   highValueConfirmed: boolean;
+  deliveryAddress?: string | null;
+  usesCityCenterFallback?: boolean;
   dietSnapshot: Diet;
   allergensSnapshot: Allergen[];
 }
@@ -294,6 +296,8 @@ export interface PendingPreviewSummaryDto {
   etaMinutes: number;
   expiresAt: string;
   requiresHighValueReconfirm: boolean;
+  deliveryAddress?: string | null;
+  usesCityCenterFallback?: boolean;
   dietSnapshot: Diet;
   allergensSnapshot: Allergen[];
   // Raw confirmation token is NEVER exposed in client DTOs or SSE events.

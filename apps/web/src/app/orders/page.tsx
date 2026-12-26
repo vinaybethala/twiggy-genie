@@ -48,6 +48,16 @@ export default function OrdersPage() {
     }
   }, [authLoading, refreshAll, user]);
 
+  useEffect(() => {
+    const onLocationUpdated = () => {
+      setPreview(null);
+      setHighValueConfirmed(false);
+      void refreshAll();
+    };
+    window.addEventListener('twiggy:location-updated', onLocationUpdated);
+    return () => window.removeEventListener('twiggy:location-updated', onLocationUpdated);
+  }, [refreshAll]);
+
   const handleQty = async (dishId: string, nextQty: number) => {
     setBusy(true);
     setError(null);
@@ -337,9 +347,18 @@ export default function OrdersPage() {
               <strong>{preview.eta.totalMinutes} min</strong> · Expires:{' '}
               {new Date(preview.expiresAt).toLocaleTimeString()}
             </p>
-            {user.profile?.address && (
-              <p className="text-xs text-stone-600">Delivery address: {user.profile.address}</p>
-            )}
+            <p className="text-xs text-stone-600">
+              Deliver to:{' '}
+              <strong>
+                {preview.deliveryAddress ??
+                  user.profile?.address ??
+                  `${user.profile?.city} (city center fallback)`}
+              </strong>
+              {preview.usesCityCenterFallback ? ' · approximate city-center coordinates' : ''}
+            </p>
+            <p className="rounded-lg border border-stone-200 bg-white/80 px-3 py-1.5 text-xs font-medium text-stone-700">
+              Demo order — no real payment or delivery occurs.
+            </p>
             <ul className="space-y-0.5 text-xs text-stone-700">
               {preview.items.map((item) => (
                 <li key={item.dishId}>
@@ -402,6 +421,13 @@ export default function OrdersPage() {
                   </div>
                   <p className="mt-0.5 text-xs text-stone-600">
                     ₹{order.totalRupees.toFixed(2)} · {new Date(order.placedAt).toLocaleString()}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-stone-500">
+                    Snapshot address:{' '}
+                    {order.deliveryAddress ?? `${order.restaurant.city} (city center fallback)`}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-stone-400">
+                    Demo order — no real payment or delivery occurs.
                   </p>
                   <details className="mt-0.5 text-[10px] text-stone-500">
                     <summary className="cursor-pointer hover:text-stone-700">Order details</summary>

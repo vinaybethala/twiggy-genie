@@ -61,7 +61,7 @@ interface UsageInfo {
   toolCallCount: number;
 }
 
-const DELIVERY_FEE_RUPEES = 29;
+const DELIVERY_FEE_RUPEES = 0;
 
 function getFriendlyStateLabel(state: ConfirmationState): string {
   return STATE_LABELS[state] ?? 'Ready to help';
@@ -355,6 +355,20 @@ export default function GeniePage() {
         .catch(() => setTimeSuggestions(null));
     }
   }, [authLoading, loadSidebarAndCart, user]);
+
+  useEffect(() => {
+    const onLocationUpdated = () => {
+      setPendingPreview(null);
+      setConfirmationState((prev) =>
+        prev === 'AWAITING_CONFIRMATION' || prev === 'AWAITING_HIGH_VALUE_CONFIRMATION'
+          ? 'CART_READY'
+          : prev,
+      );
+      void loadSidebarAndCart(activeId);
+    };
+    window.addEventListener('twiggy:location-updated', onLocationUpdated);
+    return () => window.removeEventListener('twiggy:location-updated', onLocationUpdated);
+  }, [activeId, loadSidebarAndCart]);
 
   const startNewChat = async () => {
     setActiveId(null);
@@ -864,11 +878,18 @@ export default function GeniePage() {
               <p className="text-[11px] text-stone-500">
                 Simulated ETA: ~{cart.eta.totalMinutes} min ({cart.eta.prepMinutes} prep +{' '}
                 {cart.eta.travelMinutes} travel)
+                {cart.eta.usesCityCenterFallback ? ' · approx. city center' : ''}
               </p>
             )}
-            {user.profile?.address && (
-              <p className="truncate text-[11px] text-stone-500" title={user.profile.address}>
-                Deliver to: {user.profile.address}
+            <p className="truncate text-[11px] text-stone-500" title={user.profile?.address ?? ''}>
+              Deliver to:{' '}
+              <span className="font-medium text-ink">
+                {user.profile?.address ?? `${user.profile?.city} (city center fallback)`}
+              </span>
+            </p>
+            {cart.restaurant && user.profile?.city && cart.restaurant.city !== user.profile.city && (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
+                Cart is from {cart.restaurant.city}, while your selected city is {user.profile.city}.
               </p>
             )}
           </div>
@@ -1328,6 +1349,18 @@ export default function GeniePage() {
                     <strong>₹{pendingPreview.totalRupees.toFixed(2)}</strong> · Active budget{' '}
                     <strong>₹{effectiveBudgetRupees}</strong> · Simulated ETA{' '}
                     <strong>{pendingPreview.etaMinutes} min</strong>
+                  </p>
+                  <p className="text-[11px] text-stone-600">
+                    Deliver to:{' '}
+                    <strong>
+                      {pendingPreview.deliveryAddress ??
+                        user.profile?.address ??
+                        `${user.profile?.city} (city center fallback)`}
+                    </strong>
+                    {pendingPreview.usesCityCenterFallback ? ' · approximate coords' : ''}
+                  </p>
+                  <p className="rounded-lg border border-stone-200 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-stone-700">
+                    Demo order — no real payment or delivery occurs.
                   </p>
                   <p className="text-[11px] text-stone-600">
                     Safety checks applied: {pendingPreview.dietSnapshot}
