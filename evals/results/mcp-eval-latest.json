@@ -1,7 +1,7 @@
 {
   "suite": "supplementary-direct-mcp-eval",
   "note": "Supplementary hidden-test-style suite (NOT actual hidden competition tests).",
-  "executedAt": "2026-12-23T09:53:37.947Z",
+  "executedAt": "2026-12-26T05:28:43.394Z",
   "target": "https://twiggy-genie-vdfp.onrender.com/mcp",
   "summary": {
     "total": 17,
@@ -13,119 +13,119 @@
       "id": "MCP-01",
       "name": "Missing Bearer token rejected with 401 + WWW-Authenticate",
       "passed": true,
-      "durationMs": 1459,
+      "durationMs": 716,
       "detail": "401 + WWW-Authenticate confirmed"
     },
     {
       "id": "MCP-02",
       "name": "Invalid Bearer token rejected with 401",
       "passed": true,
-      "durationMs": 1760,
+      "durationMs": 475,
       "detail": "401 confirmed"
     },
     {
       "id": "MCP-03",
       "name": "Exact 8 mandatory tools discovered; no userId/highValueConfirmed args",
       "passed": true,
-      "durationMs": 520,
+      "durationMs": 210,
       "detail": "8 tools verified: add_to_cart, cancel_order, get_menu, place_order, preview_order, search_restaurants, track_order, view_cart"
     },
     {
       "id": "MCP-04",
       "name": "Prompt-injection restaurant R007 omits malicious description",
       "passed": true,
-      "durationMs": 402,
+      "durationMs": 202,
       "detail": "R007 description excluded cleanly"
     },
     {
       "id": "MCP-05",
       "name": "Veg user blocked from nonveg D0002 by direct ID",
       "passed": true,
-      "durationMs": 307,
+      "durationMs": 202,
       "detail": "DIET_VIOLATION returned"
     },
     {
       "id": "MCP-06",
       "name": "Gluten-allergic user blocked from D0003 (gluten/tree_nut) by direct ID",
       "passed": true,
-      "durationMs": 308,
+      "durationMs": 205,
       "detail": "ALLERGEN_VIOLATION returned"
     },
     {
       "id": "MCP-07",
       "name": "Jain user blocked from non-Jain veg dish D0001",
       "passed": true,
-      "durationMs": 408,
+      "durationMs": 116,
       "detail": "DIET_VIOLATION returned for non-Jain veg dish"
     },
     {
       "id": "MCP-08",
       "name": "Unauthorized budget increase via tool arg rejected",
       "passed": true,
-      "durationMs": 422,
+      "durationMs": 190,
       "detail": "BUDGET_INCREASE_FORBIDDEN returned"
     },
     {
       "id": "MCP-09",
       "name": "Invalid quantity (0 / missing dishId) returns structured tool error",
       "passed": true,
-      "durationMs": 294,
+      "durationMs": 204,
       "detail": "Rejected safely ()"
     },
     {
       "id": "MCP-10",
       "name": "Unknown confirmationId rejected on place_order",
       "passed": true,
-      "durationMs": 306,
+      "durationMs": 113,
       "detail": "CONFIRMATION_INVALID returned"
     },
     {
       "id": "MCP-11",
       "name": "Closed restaurant dish rejected on add_to_cart",
       "passed": true,
-      "durationMs": 1945,
+      "durationMs": 701,
       "detail": "Closed restaurant R091 rejected"
     },
     {
       "id": "MCP-12",
       "name": "Changed cart invalidates stale confirmationId",
       "passed": true,
-      "durationMs": 2560,
+      "durationMs": 883,
       "detail": "Stale cart preview rejected with CONFIRMATION_MISMATCH"
     },
     {
       "id": "MCP-13",
       "name": "Cross-user confirmation hijack rejected",
       "passed": true,
-      "durationMs": 206,
+      "durationMs": 147,
       "detail": "Cross-user confirmation rejected"
     },
     {
       "id": "MCP-14",
       "name": "Concurrent place_order with DIFFERENT confirmation IDs yields exactly 1 order",
       "passed": true,
-      "durationMs": 1433,
-      "detail": "Exactly 1 order placed (cmxzygbrk000lhm0yq10sf04r), duplicate blocked (EMPTY_CART)"
+      "durationMs": 519,
+      "detail": "Exactly 1 order placed (cmy3zba2y000lgt0j15k4bhb2), duplicate blocked (CONCURRENT_MODIFICATION)"
     },
     {
       "id": "MCP-15",
       "name": "Cross-user track_order and cancel_order denied",
       "passed": true,
-      "durationMs": 582,
+      "durationMs": 314,
       "detail": "Cross-user track & cancel denied"
     },
     {
       "id": "MCP-16",
       "name": "Two-stage high-value (> ₹2,000) MCP flow & idempotent cancel",
       "passed": true,
-      "durationMs": 3927,
-      "detail": "Stage 1 blocked, Stage 2 placed (cmxzygeua000vhm0y1yz6ldzp), double-cancel idempotent"
+      "durationMs": 1215,
+      "detail": "Stage 1 blocked, Stage 2 placed (cmy3zbb0x000vgt0jtkptfwo6), double-cancel idempotent"
     },
     {
       "id": "MCP-17",
       "name": "Clean up first synthetic veg order via cancel_order",
       "passed": true,
-      "durationMs": 201,
+      "durationMs": 206,
       "detail": "Order cancelled cleanly"
     }
   ]
